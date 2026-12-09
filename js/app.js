@@ -22,6 +22,9 @@
   };
   const rand = n => Math.floor(Math.random() * n);
   const SONGS = (window.ND_SONGS || []).map(([year, artist, title]) => ({ year, artist, title }));
+  const SONGS_SE = (window.ND_SONGS_SE || []).map(([year, artist, title]) => ({ year, artist, title, se: true }));
+  const builtIn = () => [...(S.useBuiltIn ? SONGS : []), ...(S.useSwedish ? SONGS_SE : [])];
+  const yearSpan = list => list.length ? `${Math.min(...list.map(s => s.year))}–${Math.max(...list.map(s => s.year))}` : '';
   const ITUNES = 'https://audio-ssl.itunes.apple.com/itunes-assets/';
 
   // ---------- state ----------
@@ -39,6 +42,7 @@
     requestCost: 3,           // request: tokens per request
     requestSongs: 3,          // request: how many songs come from the chosen decade
     useBuiltIn: true,
+    useSwedish: false,        // the built-in Swedish hits
     customText: '',
     lists: [],                // saved Spotify playlists: { id, name, songs, on }
     usePast: false,           // false = never draw past songs again
@@ -108,7 +112,7 @@
   function fullDeck() {
     const map = new Map();
     const fromLists = (S.lists || []).filter(l => l.on).flatMap(l => l.songs.map(x => ({ ...x, list: l.id })));
-    for (const s of [...(S.useBuiltIn ? SONGS : []), ...parseCustom(S.customText), ...fromLists]) {
+    for (const s of [...builtIn(), ...parseCustom(S.customText), ...fromLists]) {
       const k = keyOf(s);
       const have = map.get(k);
       if (!have) map.set(k, { ...s, _k: k });
@@ -201,7 +205,7 @@
       // Nothing left from that decade in the chosen lists? Bring in songs from the built-in hits.
       if (!sub.length) {
         const past = S.usePast ? new Set() : pastSet();
-        sub = SONGS.filter(s => decadeOf(s.year) === req.d && !G.used.includes(keyOf(s)) && !isPast(s, past)).map(s => ({ ...s, _k: keyOf(s), added: true }));
+        sub = (builtIn().length ? builtIn() : SONGS).filter(s => decadeOf(s.year) === req.d && !G.used.includes(keyOf(s)) && !isPast(s, past)).map(s => ({ ...s, _k: keyOf(s), added: true }));
       }
       if (sub.length) pool = sub;
       else {
@@ -421,12 +425,12 @@
       log(`${p.name} got “${r.song.title}” (${r.song.year}), not a decade in this game: +1 token`);
     } else if (pid) {
       const p = player(pid);
-      p.tokens++;
-      if (!p.cards[d]) {
+      if (!p.cards[d]) {   // a new decade is the reward: no token
         p.cards[d] = { year: r.song.year, artist: r.song.artist, title: r.song.title };
         r.result = 'filled'; ui.newSlot = pid + d;
-        log(`${p.name} claims the ${dLabel(d)} with “${r.song.title}” (${r.song.year}) +1 token`);
+        log(`${p.name} claims the ${dLabel(d)} with “${r.song.title}” (${r.song.year})`);
       } else {
+        p.tokens++;
         r.result = 'dupe';
         log(`${p.name} got “${r.song.title}”, already had the ${dLabel(d)}: +1 token`);
       }
@@ -463,9 +467,24 @@
     for (const p of G.players) {
       const r = S.records[p.name] = S.records[p.name] || { games: 0, wins: 0, correct: 0 };
       r.games++; r.correct += (p.won || []).length;
-      if (p.id === G.over.id) r.wins++;
+      if (G.over.id && p.id === G.over.id) r.wins++;
     }
     G.recorded = true; saveS(); saveG();
+  }
+
+  // Ending early: whoever has the most decades (then most songs right) is the winner; a tie has no winner.
+  function endQuiz() {
+    if (!G || G.over) return;
+    if (!confirm('End the quiz now and show the final scores?')) return;
+    pushUndo(); stopPlayback();
+    const score = p => [G.decades.filter(d => p.cards[d]).length, (p.won || []).length];
+    const rank = [...G.players].sort((a, b) => score(b)[0] - score(a)[0] || score(b)[1] - score(a)[1]);
+    const tie = rank[1] && score(rank[0]).join() === score(rank[1]).join();
+    G.over = { id: tie ? null : rank[0].id, ended: true };
+    if (G.round && G.round.status !== 'revealed') G.round = null;
+    log(`Quiz ended after ${G.roundNo} songs${tie ? ': a tie' : `: ${rank[0].name} wins`}`);
+    saveG(); render();
+    if (!tie) setTimeout(confetti, 250);
   }
 
   function checkWin() {
@@ -694,7 +713,7 @@
   // "In play: 3 280 songs (120 in more than one list, 45 already played)"
   function deckNote() {
     const all = (S.lists || []).filter(l => l.on).reduce((n, l) => n + l.songs.length, 0)
-      + (S.useBuiltIn ? SONGS.length : 0) + parseCustom(S.customText).length;
+      + builtIn().length + parseCustom(S.customText).length;
     if (!all) return '';
     const savedPast = S.usePast;
     S.usePast = true; const uniq = fullDeck().length; S.usePast = savedPast;
@@ -740,7 +759,7 @@
         <li><b>The host presses “New song”.</b> The music plays but the screen only shows a spinning record. No peeking!</li>
         <li><b>Everyone guesses.</b> First to shout the <b>artist or title</b> <i>and</i> the right <b>decade</b> wins the round. The host has the final say. Agree on house rules before you start!</li>
         <li><b>Reveal</b>, and the host taps the winner. The card goes into that player's slot for its decade.</li>
-        <li><b>Every correct answer earns a token</b>, even when you already have that decade.</li>
+        <li><b>A correct answer earns a token</b> when it doesn't fill a new decade (you already have that decade, or it isn't in the game).</li>
         ${mode === 'request'
           ? `<li><b>Spend ${cost} tokens to request a decade:</b> the next ${n === 1 ? 'song comes' : n + ' songs come'} from a decade you still need. Everyone hears that decade, so it's a race to name the song. You still have to win it!</li>`
           : cost ? `<li><b>Collect ${cost} tokens</b> to unlock any empty decade. Great for the decade you keep missing!</li>` : ''}
@@ -819,7 +838,8 @@
         </section>
         <section class="card"><h2><span class="step">2</span>Songs <span class="pill">${total} in the deck</span></h2>
           <p class="note" style="margin-top:-6px">Tick the lists to draw from this game. Mix as many as you like. ${deckNote()}</p>
-          <label class="check"><input type="checkbox" data-field="useBuiltIn" ${S.useBuiltIn ? 'checked' : ''}><span><b>Built-in hits</b> <span class="muted small">${SONGS.length} songs · 1951–2025</span></span></label>
+          <label class="check"><input type="checkbox" data-field="useBuiltIn" ${S.useBuiltIn ? 'checked' : ''}><span><b>Built-in hits</b> <span class="muted small">${SONGS.length} songs · ${yearSpan(SONGS)}</span></span></label>
+          <label class="check"><input type="checkbox" data-field="useSwedish" ${S.useSwedish ? 'checked' : ''}><span><b>Svenska hits</b> <span class="muted small">${SONGS_SE.length} songs · ${yearSpan(SONGS_SE)}</span></span></label>
           <div class="listrow">
             <label class="check"><input type="checkbox" data-field="usePast" ${S.usePast ? 'checked' : ''}><span><b>Past songs</b> <span class="muted small">${loadPast().length} already played · ${S.usePast ? 'can come up again' : 'skipped'}</span></span></label>
             <button class="btn tiny ghost" data-act="pastView" ${loadPast().length ? '' : 'disabled'}>View</button></div>
@@ -854,7 +874,7 @@
           <p class="note">You need one card from each chosen decade to win. More decades = longer game (7 decades ≈ 45 min with 4 players).</p>
         </section>
         <section class="card"><h2><span class="step">5</span>House rules</h2>
-          <p class="note" style="margin-top:-4px">Every correct answer earns a token. What are tokens for?</p>
+          <p class="note" style="margin-top:-4px">A correct answer that doesn't fill a new decade earns a token. What are tokens for?</p>
           <div class="options">
             ${radio('tokenMode', 'unlock', S.tokenMode, 'Unlock a decade', 'Spend tokens to fill any empty decade straight away.')}
             ${radio('tokenMode', 'request', S.tokenMode, 'Request a decade', 'Spend tokens so the next songs come from a decade you need. You still have to win them!')}
@@ -932,7 +952,7 @@
       let result = '';
       if (done) {
         const p = r.winner && player(r.winner);
-        result = r.result === 'filled' ? `<div class="result big-win" style="--c:${p.color}">${esc(p.name)} fills the ${dLabel(d)}! +1 token</div>`
+        result = r.result === 'filled' ? `<div class="result big-win" style="--c:${p.color}">${esc(p.name)} fills the ${dLabel(d)}!</div>`
           : r.result === 'dupe' ? `<div class="result" style="--c:${p.color}">${esc(p.name)} already had the ${dLabel(d)}, so just +1 token.</div>`
           : r.result === 'outside' ? `<div class="result" style="--c:${p.color}">The ${dLabel(d)} aren't in this game: ${esc(p.name)} gets +1 token.</div>`
           : `<div class="result">Nobody gets this one.</div>`;
@@ -983,17 +1003,28 @@
   }
 
   function winnerHTML() {
-    const w = player(G.over.id);
-    const standings = [...G.players].sort((a, b) => Object.keys(b.cards).length - Object.keys(a.cards).length || b.tokens - a.tokens)
-      .map(p => `<div><span class="dot" style="--c:${p.color}"></span>${esc(p.name)}<b>${Object.keys(p.cards).filter(k => G.decades.includes(+k)).length} / ${G.decades.length}</b></div>`).join('');
-    return `<div class="overlay"><div class="modal winner" style="--c:${w.color}">
-      <div class="trophy">🏆</div><h2>${esc(w.name)} wins!</h2>
-      <p class="muted">Every decade collected after ${G.roundNo} songs.</p>
-      <div class="standings">${standings}</div>
+    const w = G.over.id ? player(G.over.id) : null;
+    const nDec = p => G.decades.filter(d => p.cards[d]).length;
+    const rank = [...G.players].sort((a, b) => nDec(b) - nDec(a) || (b.won || []).length - (a.won || []).length);
+    const medal = ['🥇', '🥈', '🥉'];
+    const rows = rank.map((p, i) => `<div class="finalrow" style="--c:${p.color}">
+        <span class="place">${medal[i] || i + 1}</span>
+        <span class="fname">${esc(p.name)}</span>
+        <span class="fstat"><b>${nDec(p)}</b>/${G.decades.length}<small>decades</small></span>
+        <span class="fstat"><b>${(p.won || []).length}</b><small>right</small></span>
+        <span class="fstat"><b>${p.tokens}</b><small>tokens</small></span>
+        ${(p.won || []).length ? `<div class="wonrow">${[...p.won].sort((a, b) => a.year - b.year).map(x => `<span class="ychip" style="--d:${dVar(Math.min(2020, Math.max(1950, decadeOf(x.year))))}" title="${esc(x.title)} – ${esc(x.artist)}">${x.year}</span>`).join('')}</div>` : ''}
+      </div>`).join('');
+    const title = w ? `${esc(w.name)} wins!` : 'It is a tie!';
+    const sub = G.over.ended ? `Quiz ended after ${G.roundNo} songs.` : `Every decade collected after ${G.roundNo} songs.`;
+    return `<div class="overlay"><div class="modal winner wide" style="--c:${w ? w.color : 'var(--accent)'}">
+      <div class="trophy">🏆</div><h2>${title}</h2>
+      <p class="muted">${sub}</p>
+      <div class="finallist">${rows}</div>
       <div class="close-row" style="justify-content:center">
-        <button class="btn" data-act="undo">Undo</button>
-        <button class="btn" data-act="toSetup">New setup</button>
-        <button class="btn primary" data-act="rematch">Rematch ▶</button></div>
+        <button class="btn" data-act="undo">${G.over.ended ? 'Keep playing' : 'Undo'}</button>
+        <button class="btn" data-act="rematch">Rematch</button>
+        <button class="btn primary" data-act="toSetup">Back to setup ▶</button></div>
     </div></div>`;
   }
 
@@ -1001,7 +1032,8 @@
     const extra = `<span class="pill">Song ${G.roundNo}</span>
       <button class="btn tiny" data-act="scores">Scores</button>
       <button class="btn tiny" data-act="undo" ${undoStack.length ? '' : 'disabled'} title="Undo (U)">↶ Undo</button>
-      <button class="btn tiny ghost" data-act="toSetup">Setup</button>`;
+      <button class="btn tiny ghost" data-act="toSetup">Setup</button>
+      ${G.over ? '' : '<button class="btn tiny ghost danger" data-act="endQuiz">End quiz</button>'}`;
     const logItems = G.log.slice(0, 10).map(l => `<li><span class="n">#${l.n}</span>${esc(l.text)}</li>`).join('');
     return `${topbar(extra)}<main class="main"><div class="game-grid">
         ${stageHTML()}
@@ -1074,6 +1106,7 @@
       case 'resume': ui.screen = 'game'; render(); break;
       case 'toSetup': finalizeGame(); ui.screen = 'setup'; render(); window.scrollTo(0, 0); break;
       case 'scores': ui.modal = { type: 'scores' }; render(); break;
+      case 'endQuiz': endQuiz(); break;
       case 'pastView': ui.modal = { type: 'past' }; render(); break;
       case 'pastRm': savePast(loadPast().filter(x => x.k !== el.dataset.k)); render(); break;
       case 'pastClear': if (confirm('Clear the whole Past songs list? All those songs can come up again.')) { savePast([]); render(); } break;

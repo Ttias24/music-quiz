@@ -294,3 +294,14 @@ details.help li { margin: 4px 0; }
 .phone .turntable { width: min(70vw, 300px); height: min(70vw, 300px); cursor: pointer; border: 0; background: none; padding: 0; }
 .phone .hint { font-family: var(--font-cond); font-size: var(--fs-2xl); text-transform: uppercase; letter-spacing: .04em; }
 .phone .bar { width: min(70vw, 300px); margin: 0; height: 6px; }
+
+.finallist { display: grid; gap: 8px; margin: 14px 0 4px; text-align: left; }
+.finalrow { display: grid; grid-template-columns: 34px 1fr repeat(3, auto); gap: 4px 14px; align-items: center;
+  padding: 10px 12px; background: var(--surface-2); border-left: 4px solid var(--c); }
+.finalrow .place { font-size: 1.3rem; text-align: center; }
+.finalrow .fname { font-family: var(--font-cond); font-weight: 700; font-size: 1.15rem; text-transform: uppercase; }
+.finalrow .fstat { text-align: right; font-size: var(--fs-sm); color: var(--muted); }
+.finalrow .fstat b { color: var(--text); font-size: 1.05rem; margin-right: 2px; }
+.finalrow .fstat small { display: block; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em; }
+.finalrow .wonrow { grid-column: 2 / -1; margin-top: 2px; }
+@media (max-width: 520px) { .finalrow { grid-template-columns: 30px 1fr repeat(3, auto); gap: 4px 8px; } }

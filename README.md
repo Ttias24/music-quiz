@@ -2,7 +2,7 @@
 
 A party music quiz for the browser. A song plays, nobody sees what it is. First to name the
 **artist or title** and the right **decade** wins the card and fills that decade on their board.
-Every correct answer also earns a token. First to fill every decade wins.
+A correct answer that does not fill a new decade earns a token instead. First to fill every decade wins.
 
 Tokens work in one of two ways (pick under House rules):
 
@@ -21,7 +21,8 @@ index.html          The quiz (setup + game)
 play.html           Hidden phone player that the QR code opens (preview mode)
 css/                Styles (fonts.css = self-hosted Barlow)
 js/app.js           Game logic and screens
-js/songs.js         Built-in deck: [year, artist, title] – edit freely
+js/songs.js         Built-in deck, ~990 international hits: [year, artist, title] – edit freely
+js/songs-se.js      Built-in Swedish deck ("Svenska hits" in setup), ~150 songs
 js/preview.js       30-second previews from Apple Music / Deezer (no login)
 js/spotify.js       Spotify login (PKCE), search, playback, playlists
 js/years.js         Finds each song's first-release year (MusicBrainz + Spotify)

@@ -35,7 +35,7 @@ window.Preview = (() => {
 
   async function itunes(song) {
     const term = encodeURIComponent(`${song.artist} ${song.title}`.replace(/[()]/g, ''));
-    const d = await jsonp(`https://itunes.apple.com/search?term=${term}&media=music&entity=song&limit=15`);
+    const d = await jsonp(`https://itunes.apple.com/search?term=${term}&media=music&entity=song&limit=15${song.se ? '&country=SE' : ''}`);
     const best = (d.results || []).filter(r => r.previewUrl)
       .map(r => ({ r, s: score(song, r.artistName, r.trackName) }))
       .sort((x, y) => y.s - x.s)[0];
