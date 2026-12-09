@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; media-src https://*.itunes.apple.com https://*.dzcdn.net; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <title>Needle Drop – mystery track</title>
+    <meta name="theme-color" content="#15161f" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="css/fonts.css" />
+    <link rel="stylesheet" href="css/style.css" />
+    <script src="js/theme-init.js"></script>
+  </head>
+  <body>
+    <main class="phone">
+      <div class="hint" id="hint">Tap the record to play</div>
+      <button class="turntable" id="tt" aria-label="Play / pause">
+        <div class="vinyl"><div class="vinyl-label"></div></div>
+      </button>
+      <div class="bar"><i id="prog" style="width:0; background:var(--accent)"></i></div>
+      <div class="row" style="justify-content:center">
+        <button class="btn" id="replay">⟲ From the start</button>
+      </div>
+      <p class="muted small">Mystery track. The title is never shown here.</p>
+    </main>
+    <audio id="a" preload="auto"></audio>
+    <script src="js/play.js"></script>
+  </body>
+</html>
