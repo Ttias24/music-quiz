@@ -41,7 +41,6 @@
     useBuiltIn: true,
     customText: '',
     lists: [],                // saved Spotify playlists: { id, name, songs, on }
-    past: [],                 // songs that have come up: { k, artist, title, year, at }
     usePast: false,           // false = never draw past songs again
     records: {},              // all-time stats per player name: { games, wins, correct }
   };
@@ -83,7 +82,27 @@
     }
     return out;
   }
-  const pastKeys = () => new Set((S.past || []).map(x => x.k));
+  // Past songs live in their own small storage entry, read fresh every time, so a second tab or a full
+  // playlist store can't lose them. A song counts as past if its name, Spotify track or ISRC matches.
+  const PAST = 'nd_past';
+  function loadPast() { try { return JSON.parse(localStorage.getItem(PAST)) || []; } catch (e) { return []; } }
+  function savePast(list) { try { localStorage.setItem(PAST, JSON.stringify(list)); } catch (e) { flash('Could not save Past songs: browser storage is full.', 'bad'); } }
+  function pastSet() {
+    const set = new Set();
+    for (const x of loadPast()) {
+      set.add('k:' + x.k);
+      if (x.uri) set.add('u:' + x.uri);
+      if (x.isrc) set.add('i:' + String(x.isrc).toUpperCase());
+    }
+    return set;
+  }
+  const isPast = (song, set) => set.has('k:' + keyOf(song))
+    || (!!song.uri && set.has('u:' + song.uri)) || (!!song.isrc && set.has('i:' + String(song.isrc).toUpperCase()));
+  if (Array.isArray(S.past) && S.past.length) {   // move the old list over
+    const have = loadPast(); const ks = new Set(have.map(x => x.k));
+    savePast([...have, ...S.past.filter(x => !ks.has(x.k))]);
+  }
+  delete S.past;
   // All songs you can draw: ticked lists merged, each song once (even if it's in several lists),
   // minus songs that have come up before (unless "Past songs" is ticked).
   function fullDeck() {
@@ -98,8 +117,8 @@
         if (s.isrc && !have.isrc) have.isrc = s.isrc;
       }
     }
-    const past = S.usePast ? null : pastKeys();
-    return [...map.values()].filter(x => !past || !past.has(x._k));
+    const past = S.usePast ? null : pastSet();
+    return [...map.values()].filter(x => !past || !isPast(x, past));
   }
   function deckCounts() {
     const c = {};
@@ -181,8 +200,8 @@
       let sub = pool.filter(s => decadeOf(s.year) === req.d);
       // Nothing left from that decade in the chosen lists? Bring in songs from the built-in hits.
       if (!sub.length) {
-        const past = S.usePast ? new Set() : pastKeys();
-        sub = SONGS.filter(s => decadeOf(s.year) === req.d && !G.used.includes(keyOf(s)) && !past.has(keyOf(s))).map(s => ({ ...s, _k: keyOf(s), added: true }));
+        const past = S.usePast ? new Set() : pastSet();
+        sub = SONGS.filter(s => decadeOf(s.year) === req.d && !G.used.includes(keyOf(s)) && !isPast(s, past)).map(s => ({ ...s, _k: keyOf(s), added: true }));
       }
       if (sub.length) pool = sub;
       else {
@@ -202,6 +221,7 @@
         const song = draw(pool, !req);
         pool.splice(pool.indexOf(song), 1);
         G.used.push(keyOf(song));
+        if (!S.usePast && isPast(song, pastSet())) { attempt--; continue; }   // played meanwhile (e.g. in another tab)
         if (song.list && (!song.checked || !song.refined)) {
           await checkYear(song);
           if (!G.decades.includes(decadeOf(song.year)) || (req && decadeOf(song.year) !== req.d)) { attempt--; continue; }
@@ -229,10 +249,12 @@
 
   // Every song that comes up goes into "Past songs", so it won't come up again in later sessions.
   function addPast(song) {
-    S.past = S.past || [];
+    const list = loadPast();
     const k = keyOf(song);
-    if (!S.past.some(x => x.k === k)) S.past.push({ k, artist: song.artist, title: song.title, year: song.year, at: Date.now() });
-    saveS();
+    const old = list.find(x => x.k === k);
+    if (old) { if (song.uri) old.uri = song.uri; if (song.isrc) old.isrc = song.isrc; }
+    else list.push({ k, artist: song.artist, title: song.title, year: song.year, uri: song.uri || undefined, isrc: song.isrc || undefined, at: Date.now() });
+    savePast(list);
   }
 
   // Write a corrected year back into the saved playlist, so it is right next time too.
@@ -625,7 +647,7 @@
   }
 
   function pastHTML() {
-    const list = [...(S.past || [])].reverse();
+    const list = loadPast().reverse();
     return `<div class="overlay" data-act="closeModal"><div class="modal wide" data-stop>
       <h2>Past songs (${list.length})</h2>
       <p class="note">Songs that have already come up. While “Past songs” is unticked in setup, none of these will be drawn again. Remove a song to allow it again.</p>
@@ -799,8 +821,8 @@
           <p class="note" style="margin-top:-6px">Tick the lists to draw from this game. Mix as many as you like. ${deckNote()}</p>
           <label class="check"><input type="checkbox" data-field="useBuiltIn" ${S.useBuiltIn ? 'checked' : ''}><span><b>Built-in hits</b> <span class="muted small">${SONGS.length} songs · 1951–2025</span></span></label>
           <div class="listrow">
-            <label class="check"><input type="checkbox" data-field="usePast" ${S.usePast ? 'checked' : ''}><span><b>Past songs</b> <span class="muted small">${(S.past || []).length} already played · ${S.usePast ? 'can come up again' : 'skipped'}</span></span></label>
-            <button class="btn tiny ghost" data-act="pastView" ${(S.past || []).length ? '' : 'disabled'}>View</button></div>
+            <label class="check"><input type="checkbox" data-field="usePast" ${S.usePast ? 'checked' : ''}><span><b>Past songs</b> <span class="muted small">${loadPast().length} already played · ${S.usePast ? 'can come up again' : 'skipped'}</span></span></label>
+            <button class="btn tiny ghost" data-act="pastView" ${loadPast().length ? '' : 'disabled'}>View</button></div>
           ${(S.lists || []).map(l => `<div class="listrow">
             <label class="check"><input type="checkbox" data-field="listOn" data-id="${esc(l.id)}" ${l.on ? 'checked' : ''}><span><b>${esc(l.name)}</b> <span class="muted small">${listSummary(l)}</span></span></label>
             <button class="btn tiny ghost" data-act="review" data-id="${esc(l.id)}" title="Review release years">Years</button>
@@ -1053,8 +1075,8 @@
       case 'toSetup': finalizeGame(); ui.screen = 'setup'; render(); window.scrollTo(0, 0); break;
       case 'scores': ui.modal = { type: 'scores' }; render(); break;
       case 'pastView': ui.modal = { type: 'past' }; render(); break;
-      case 'pastRm': S.past = (S.past || []).filter(x => x.k !== el.dataset.k); saveS(); render(); break;
-      case 'pastClear': if (confirm('Clear the whole Past songs list? All those songs can come up again.')) { S.past = []; saveS(); render(); } break;
+      case 'pastRm': savePast(loadPast().filter(x => x.k !== el.dataset.k)); render(); break;
+      case 'pastClear': if (confirm('Clear the whole Past songs list? All those songs can come up again.')) { savePast([]); render(); } break;
       case 'resetRecords': if (confirm('Reset all-time stats for every player?')) { S.records = {}; saveS(); render(); } break;
       case 'rematch': startGame(true); break;
       case 'newSong': await newSong(); break;
