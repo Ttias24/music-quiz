@@ -190,7 +190,7 @@ window.SpotifyApi = (() => {
         if (!tr || (tr.type && tr.type !== 'track') || !tr.album || tr.is_local) continue;
         const year = parseInt(String(tr.album.release_date || '').slice(0, 4), 10);
         if (!year) continue;
-        songs.push({ year, artist: tr.artists.map(a => a.name).join(' & '), title: tr.name, uri: tr.uri });
+        songs.push({ year, artist: tr.artists.map(a => a.name).join(' & '), title: tr.name, uri: tr.uri, isrc: (tr.external_ids && tr.external_ids.isrc) || undefined });
       }
       url = j.next;
     }

@@ -26,7 +26,10 @@
     deviceId: '',
     start: 'start',           // 'start' | 'skip' | 'random'
     stopAfter: 0,             // seconds, 0 = off
-    tokenCost: 5,             // tokens needed to unlock any empty decade, 0 = off
+    tokenMode: 'unlock',      // 'unlock' = spend tokens to fill a decade, 'request' = spend tokens to choose upcoming songs' decade
+    tokenCost: 5,             // unlock: tokens needed to fill any empty decade, 0 = off
+    requestCost: 3,           // request: tokens per request
+    requestSongs: 3,          // request: how many songs come from the chosen decade
     useBuiltIn: true,
     customText: '',
     lists: [],                // saved Spotify playlists: { id, name, songs, on }
@@ -38,7 +41,7 @@
   const ui = {
     screen: G ? 'game' : 'setup',
     modal: null, spUser: null, devices: [], wildFor: null, justRevealed: false,
-    showQR: false, playing: false, busy: false, newSlot: null, myPlaylists: null,
+    showQR: false, playing: false, busy: false, newSlot: null, myPlaylists: null, checking: null,
   };
   let undoStack = [];
   let media = null;          // how to play the current round's song
@@ -100,13 +103,23 @@
     if (!S.decades.length) return flash('Pick at least one decade.', 'bad');
     const counts = deckCounts();
     const empty = S.decades.filter(d => !counts[d]);
-    if (empty.length) return flash(`No songs for ${empty.map(dLabel).join(', ')}. Untick it or add songs.`, 'bad');
+    if (empty.length) {
+      const names = empty.map(dLabel).join(', ');
+      if (S.tokenMode === 'request') {
+        if (!confirm(`Your lists have no songs from the ${names}. Players can still request that decade with tokens, and songs will be pulled in from the built-in hits. Start anyway?`)) return;
+      } else if (+S.tokenCost) {
+        if (!confirm(`Your lists have no songs from the ${names}. That decade can then only be unlocked with tokens. Start anyway?`)) return;
+      } else return flash(`No songs for ${names}. Untick it or add songs.`, 'bad');
+    }
     if (S.source === 'spotify' && !SpotifyApi.isConnected()) return flash('Connect Spotify first, or switch to Quick previews.', 'bad');
     stopPlayback();
     G = {
       players: names.map((name, i) => ({ id: 'p' + i, name, color: COLORS[i % COLORS.length], cards: {}, tokens: 0 })),
       decades: [...S.decades].sort((a, b) => a - b),
-      wildCost: +S.tokenCost,
+      tokenMode: S.tokenMode === 'request' ? 'request' : 'unlock',
+      wildCost: S.tokenMode === 'request' ? +S.requestCost : +S.tokenCost,
+      reqSongs: +S.requestSongs || 3,
+      queue: [],
       used: [], round: null, roundNo: 0, log: [], over: null,
     };
     undoStack = []; media = null; ui.screen = 'game'; ui.modal = null;
@@ -128,9 +141,24 @@
     unlockAudio();
     if (S.source === 'spotify' && S.spotifyOut === 'browser') SpotifyApi.activate();
     await stopPlayback();
-    const pool = fullDeck().filter(s => G.decades.includes(decadeOf(s.year)) && !G.used.includes(keyOf(s)));
-    if (!pool.length) return flash('Out of songs! Add more songs in setup.', 'bad');
     pushUndo();
+    G.queue = G.queue || [];
+    let pool = fullDeck().filter(s => G.decades.includes(decadeOf(s.year)) && !G.used.includes(keyOf(s)));
+    let req = G.queue[0] || null;
+    if (req) {
+      let sub = pool.filter(s => decadeOf(s.year) === req.d);
+      // Nothing left from that decade in the chosen lists? Bring in songs from the built-in hits.
+      if (!sub.length) sub = SONGS.filter(s => decadeOf(s.year) === req.d && !G.used.includes(keyOf(s))).map(s => ({ ...s, added: true }));
+      if (sub.length) pool = sub;
+      else {
+        const who = player(req.by);
+        if (who) who.tokens += G.wildCost;
+        log(`No songs left from the ${dLabel(req.d)}: ${who ? who.name + ' gets the tokens back' : 'request dropped'}`);
+        flash(`No songs left from the ${dLabel(req.d)}. Tokens refunded.`, 'bad');
+        G.queue.shift(); req = null;
+      }
+    }
+    if (!pool.length) { undoStack.pop(); return flash('Out of songs! Add more songs in setup.', 'bad'); }
     ui.busy = true; ui.showQR = false; ui.newSlot = null; ui.wildFor = null;
     G.round = { status: 'loading' }; render();
     let lastErr = null;
@@ -139,16 +167,20 @@
         const song = draw(pool);
         pool.splice(pool.indexOf(song), 1);
         G.used.push(keyOf(song));
-        if (song.list && !song.checked && SpotifyApi.isConnected()) {
-          try { const y = await SpotifyApi.earliestYear(song); if (y < song.year) song.year = y; } catch (e) { /* keep album year */ }
-          song.checked = true; rememberSong(song);
-          if (!G.decades.includes(decadeOf(song.year))) { attempt--; continue; }
+        if (song.list && !song.checked) {
+          await checkYear(song);
+          if (!G.decades.includes(decadeOf(song.year)) || (req && decadeOf(song.year) !== req.d)) { attempt--; continue; }
         }
         let m = null;
         try { m = await resolveMedia(song); } catch (e) { lastErr = e; if (e.status === 401 || /connect again|Not connected/.test(e.message)) break; }
         if (m) {
           media = m; G.roundNo++;
           G.round = { status: 'playing', song, winner: undefined };
+          if (req) {
+            req.left--;
+            G.round.req = { d: req.d, by: req.by, left: req.left };
+            if (req.left <= 0) G.queue.shift();
+          }
           saveG(); ui.busy = false; render();
           await startPlayback();
           return;
@@ -162,8 +194,43 @@
   // Write a corrected year back into the saved playlist, so it is right next time too.
   function rememberSong(song) {
     const k = keyOf(song);
-    for (const l of (S.lists || [])) for (const x of l.songs) if (keyOf(x) === k) { x.year = song.year; x.checked = true; }
+    for (const l of (S.lists || [])) for (const x of l.songs) {
+      if (keyOf(x) === k) Object.assign(x, { year: song.year, checked: true, albumYear: song.albumYear, yearSrc: song.yearSrc });
+    }
     saveS();
+  }
+
+  // Find the first-release year of a playlist song (see years.js) and remember it.
+  async function checkYear(song) {
+    try {
+      const r = await Years.find(song);
+      if (!song.albumYear) song.albumYear = song.year;
+      song.year = r.year; song.yearSrc = r.source;
+    } catch (e) { /* keep album year */ }
+    song.checked = true;
+    rememberSong(song);
+  }
+
+  // Check every saved playlist song in the background (~1–2 s per song), so years are right before you play.
+  let checkerRunning = false;
+  async function checkAllYears() {
+    if (checkerRunning) return;
+    checkerRunning = true;
+    try {
+      for (;;) {
+        const l = (S.lists || []).find(x => x.songs.some(y => !y.checked));
+        if (!l) break;
+        const song = l.songs.find(y => !y.checked);
+        const done = l.songs.filter(y => y.checked).length;
+        ui.checking = { id: l.id, done, total: l.songs.length };
+        const el = document.getElementById('chk-' + l.id);
+        if (el) el.textContent = `Checking years ${done}/${l.songs.length}…`;
+        await checkYear(song);
+      }
+    } finally {
+      checkerRunning = false; ui.checking = null;
+      if (ui.screen === 'setup' && !document.activeElement.closest('input, textarea')) render();
+    }
   }
 
   function fixYear() {
@@ -173,7 +240,8 @@
     const y = parseInt(v, 10);
     if (!y || y < 1900 || y > new Date().getFullYear() + 1) return;
     pushUndo();
-    r.song.year = y; r.song.checked = true; rememberSong(r.song);
+    if (!r.song.albumYear) r.song.albumYear = r.song.year;
+    r.song.year = y; r.song.checked = true; r.song.yearSrc = 'host'; rememberSong(r.song);
     saveG(); render();
   }
 
@@ -215,6 +283,16 @@
   function placeWild(pid, d) {
     const p = player(pid);
     if (!p || p.tokens < G.wildCost || p.cards[d]) return;
+    if (G.tokenMode === 'request') {
+      pushUndo();
+      p.tokens -= G.wildCost;
+      G.queue = G.queue || [];
+      G.queue.push({ d, by: pid, left: G.reqSongs });
+      ui.wildFor = null;
+      log(`${p.name} spends ${G.wildCost} tokens: ${G.reqSongs === 1 ? 'a song' : G.reqSongs + ' songs'} from the ${dLabel(d)} coming up`);
+      saveG(); render();
+      return;
+    }
     pushUndo();
     p.tokens -= G.wildCost; p.cards[d] = { wild: true };
     ui.wildFor = null; ui.newSlot = pid + d;
@@ -364,12 +442,18 @@
         flash(`Added “${pl.name}”: ${pl.songs.length} songs.`, 'ok');
       }
       saveS();
+      setTimeout(checkAllYears, 0);
     } catch (e) { flash(playlistError(e), 'bad'); }
     ui.busy = false; render();
   }
   function listSummary(l) {
     const ys = l.songs.map(x => x.year).sort((a, b) => a - b);
-    return ys.length ? `${ys.length} songs · ${ys[0]}–${ys[ys.length - 1]}` : 'empty';
+    const done = l.songs.filter(x => x.checked).length;
+    const fixed = l.songs.filter(x => x.albumYear && x.albumYear !== x.year).length;
+    const status = done < l.songs.length
+      ? `<span id="chk-${esc(l.id)}">Checking years ${done}/${l.songs.length}…</span>`
+      : `years checked${fixed ? `, ${fixed} corrected` : ''}`;
+    return ys.length ? `${ys.length} songs · ${ys[0]}–${ys[ys.length - 1]} · ${status}` : 'empty';
   }
 
   // ---------- rendering ----------
@@ -386,7 +470,9 @@
   }
 
   function rulesHTML() {
-    const cost = G ? G.wildCost : +S.tokenCost;
+    const mode = G ? G.tokenMode : S.tokenMode;
+    const cost = G ? G.wildCost : mode === 'request' ? +S.requestCost : +S.tokenCost;
+    const n = G ? G.reqSongs : +S.requestSongs;
     return `<div class="overlay" data-act="closeModal"><div class="modal" data-stop>
       <h2>How to play</h2>
       <ol>
@@ -394,7 +480,9 @@
         <li><b>Everyone guesses.</b> First to shout the <b>artist or title</b> <i>and</i> the right <b>decade</b> wins the round. The host has the final say. Agree on house rules before you start!</li>
         <li><b>Reveal</b>, and the host taps the winner. The card goes into that player's slot for its decade.</li>
         <li><b>Every correct answer earns a token</b>, even when you already have that decade.</li>
-        ${cost ? `<li><b>Collect ${cost} tokens</b> to unlock any empty decade. Great for the decade you keep missing!</li>` : ''}
+        ${mode === 'request'
+          ? `<li><b>Spend ${cost} tokens to request a decade:</b> the next ${n === 1 ? 'song comes' : n + ' songs come'} from a decade you still need. Everyone hears that decade, so it's a race to name the song. You still have to win it!</li>`
+          : cost ? `<li><b>Collect ${cost} tokens</b> to unlock any empty decade. Great for the decade you keep missing!</li>` : ''}
         <li><b>First to fill every decade wins.</b></li>
       </ol>
       <p class="muted small">Keyboard for the host: <b>Enter</b> = new song / reveal / next, <b>Space</b> = play/pause, <b>U</b> = undo.</p>
@@ -500,9 +588,19 @@
           <p class="note">You need one card from each chosen decade to win. More decades = longer game (7 decades ≈ 45 min with 4 players).</p>
         </section>
         <section class="card"><h2><span class="step">5</span>House rules</h2>
-          <p class="note" style="margin-top:-4px">Every correct answer earns a token.</p>
-          <label class="field"><span>Unlock a decade with tokens</span><select data-field="tokenCost">
-            ${[3, 4, 5, 6, 8, 0].map(v => `<option value="${v}" ${+S.tokenCost === v ? 'selected' : ''}>${v ? `${v} tokens unlock any empty decade` : 'Off (no unlocking)'}</option>`).join('')}</select></label>
+          <p class="note" style="margin-top:-4px">Every correct answer earns a token. What are tokens for?</p>
+          <div class="options">
+            ${radio('tokenMode', 'unlock', S.tokenMode, 'Unlock a decade', 'Spend tokens to fill any empty decade straight away.')}
+            ${radio('tokenMode', 'request', S.tokenMode, 'Request a decade', 'Spend tokens so the next songs come from a decade you need. You still have to win them!')}
+          </div>
+          ${S.tokenMode === 'request'
+            ? `<div class="row" style="margin-top:10px">
+                <label class="field" style="flex:1"><span>Cost</span><select data-field="requestCost">
+                  ${[2, 3, 4, 5].map(v => `<option value="${v}" ${+S.requestCost === v ? 'selected' : ''}>${v} tokens</option>`).join('')}</select></label>
+                <label class="field" style="flex:1"><span>Songs per request</span><select data-field="requestSongs">
+                  ${[1, 2, 3, 5].map(v => `<option value="${v}" ${+S.requestSongs === v ? 'selected' : ''}>${v} song${v > 1 ? 's' : ''}</option>`).join('')}</select></label></div>`
+            : `<label class="field"><span>Cost</span><select data-field="tokenCost">
+                ${[3, 4, 5, 6, 8, 0].map(v => `<option value="${v}" ${+S.tokenCost === v ? 'selected' : ''}>${v ? `${v} tokens unlock any empty decade` : 'Off (no unlocking)'}</option>`).join('')}</select></label>`}
         </section>
       </div>
       <div class="startbar">
@@ -525,10 +623,14 @@
         <div class="year">${r.song.year}</div>
         <div class="title">${esc(r.song.title)}</div>
         <div class="artist">${esc(r.song.artist)}</div>
-        <span class="dbadge">${dLabel(d)}</span></div>`;
+        <span class="dbadge">${dLabel(d)}</span>
+        ${r.song.albumYear && r.song.albumYear !== r.song.year ? `<div class="yearnote">First released ${r.song.year}${r.song.yearSrc && r.song.yearSrc !== 'host' ? ` (${esc(r.song.yearSrc)})` : ''}. Spotify album says ${r.song.albumYear}.</div>` : ''}
+        ${r.song.added ? '<div class="yearnote">Added from the built-in hits</div>' : ''}</div>`;
     } else {
+      const rq = st === 'playing' && r.req;
       card = `<div class="songcard back"><div class="q ${st === 'playing' ? '' : 'dim'}">?</div>
-        <div class="cap">${st === 'loading' ? 'Shuffling…' : st === 'playing' ? 'Mystery track #' + G.roundNo : 'Ready'}</div></div>`;
+        <div class="cap">${st === 'loading' ? 'Shuffling…' : st === 'playing' ? 'Mystery track #' + G.roundNo : 'Ready'}</div>
+        ${rq ? `<span class="dbadge" style="--c:${dVar(rq.d)}">${dLabel(rq.d)}</span><div class="cap" style="margin-top:4px">Requested by ${esc((player(rq.by) || {}).name || '?')}</div>` : ''}</div>`;
     }
     const deck = `<div class="deck"><div class="turntable ${spin}"><div class="vinyl"><div class="vinyl-label" style="--c:${revealed ? dVar(d) : 'var(--accent)'}"></div></div></div>${card}</div>`;
 
@@ -575,6 +677,7 @@
     }
     return `<section class="stage card">${deck}
       <div class="stage-status">${status}</div>
+      ${(G.queue || []).length ? `<div class="queue-note">Coming up: ${G.queue.map(q => `<span class="dbadge" style="--c:${dVar(q.d)}">${dLabel(q.d)} ×${q.left}</span> ${esc((player(q.by) || {}).name || '')}`).join(', ')}</div>` : ''}
       ${controls ? `<div class="controls">${controls}</div>` : ''}
       ${qr}
       ${revealed ? award : ''}
@@ -594,7 +697,7 @@
         const isNew = ui.newSlot === p.id + d ? ' new' : '';
         if (c && c.wild) return `<div class="slot wild${isNew}" style="--d:${dVar(d)}" title="Unlocked with tokens"><b>★</b>${dLabel(d)}</div>`;
         if (c) return `<div class="slot filled${isNew}" style="--d:${dVar(d)}" title="${esc(c.artist)} – ${esc(c.title)} (${c.year})"><b>${c.year}</b><span>${esc(c.title)}</span></div>`;
-        if (picking) return `<button class="slot pick" style="--d:${dVar(d)}" data-act="placeWild" data-p="${p.id}" data-d="${d}"><span class="dl">${dLabel(d)}</span>Unlock ★</button>`;
+        if (picking) return `<button class="slot pick" style="--d:${dVar(d)}" data-act="placeWild" data-p="${p.id}" data-d="${d}"><span class="dl">${dLabel(d)}</span>${G.tokenMode === 'request' ? 'Request' : 'Unlock ★'}</button>`;
         return `<div class="slot${target === d ? ' target' : ''}" style="--d:${dVar(d)}"><span class="dl">${dLabel(d)}</span></div>`;
       }).join('');
       const coins = (p.tokens ? Array.from({ length: Math.min(p.tokens, 10) }, () => '<span class="coin"></span>').join('') : '')
@@ -606,7 +709,7 @@
         <div class="bar"><i style="width:${(100 * n) / G.decades.length}%"></i></div>
         <div class="slots" style="--n:${G.decades.length}">${slots}</div>
         <div class="board-foot"><span class="coins" title="Tokens">${coins}</span>
-          ${G.wildCost ? `<button class="btn tiny ${picking ? 'primary' : ''}" data-act="wild" data-p="${p.id}" ${canWild || picking ? '' : 'disabled'}>${picking ? 'Cancel' : `★ Unlock a decade (${G.wildCost})`}</button>` : ''}</div>
+          ${G.wildCost ? `<button class="btn tiny ${picking ? 'primary' : ''}" data-act="wild" data-p="${p.id}" ${canWild || picking ? '' : 'disabled'}>${picking ? 'Cancel' : G.tokenMode === 'request' ? `♪ Request a decade (${G.wildCost})` : `★ Unlock a decade (${G.wildCost})`}</button>` : ''}</div>
       </div>`;
     }).join('')}</section>`;
   }
@@ -774,5 +877,6 @@
       if (await SpotifyApi.handleRedirect()) { S.source = 'spotify'; saveS(); flash('Spotify connected!', 'ok'); ui.screen = 'setup'; }
     } catch (e) { flash(e.message, 'bad'); }
     if (SpotifyApi.isConnected()) await spRefresh(); else render();
+    checkAllYears();
   })();
 })();

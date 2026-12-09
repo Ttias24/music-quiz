@@ -2,7 +2,14 @@
 
 A party music quiz for the browser. A song plays, nobody sees what it is. First to name the
 **artist or title** and the right **decade** wins the card and fills that decade on their board.
-Every correct answer also earns a token; 5 tokens unlock any empty decade. First to fill every decade wins.
+Every correct answer also earns a token. First to fill every decade wins.
+
+Tokens work in one of two ways (pick under House rules):
+
+- **Unlock a decade**: spend 5 tokens (adjustable) to fill any empty decade straight away.
+- **Request a decade**: spend 3 tokens (adjustable) so the next 3 songs (adjustable) come from a decade you need.
+  Everyone sees which decade it is, so it's a race to name the song, and you still have to win it.
+  If your chosen lists have nothing left from that decade, songs are pulled in from the built-in hits.
 
 Plain HTML/CSS/JS, no build step, no server, no tracking. Everything (players, game, saved playlists)
 is stored in the browser's `localStorage`.
@@ -17,6 +24,7 @@ js/app.js           Game logic and screens
 js/songs.js         Built-in deck: [year, artist, title] – edit freely
 js/preview.js       30-second previews from Apple Music / Deezer (no login)
 js/spotify.js       Spotify login (PKCE), search, playback, playlists
+js/years.js         Finds each song's first-release year (MusicBrainz + Spotify)
 js/config.js        Optional: your Spotify Client ID
 js/vendor/qrcode.js QR code generator (MIT, Kazuhiko Arase)
 fonts/              Barlow + Barlow Condensed (SIL Open Font License)
@@ -49,9 +57,20 @@ In setup → **Songs** you can save any number of your Spotify playlists and tic
 together with or instead of the built-in deck. Spotify only lets this kind of app read playlists you
 **own or collaborate on**: copy other playlists into one of your own first.
 
-Years come from the album, which can be a remaster/compilation year. When a playlist song is drawn the quiz
-looks up the earliest release of the same song, and on the revealed card the host can press **✎ Fix year**.
-Corrected years are remembered in the saved list.
+### Release years
+
+Spotify dates a track by its album, so a remaster or "Greatest Hits" copy shows the wrong year (for example
+Hotel California as 2017). Spotify's "added to playlist" date is never used. When you save a playlist, the
+quiz checks every song in the background (about 1–2 seconds per song, at MusicBrainz's speed limit):
+
+1. The track's **ISRC** (its recording ID) is looked up on [MusicBrainz](https://musicbrainz.org),
+   which links remasters to the original recording and knows its first release date. This handles most songs.
+2. If that fails: the earliest of the song's single on MusicBrainz, the earliest matching release on Spotify,
+   and the album year.
+
+"First released" means the album or the single, whichever came out first (Billie Jean = 1982, the *Thriller* album).
+It's very accurate for well-known songs but not perfect for obscure ones, so the revealed card shows when a year was
+corrected, and the host can press **✎ Fix year**. Corrections are remembered in the saved list.
 
 ## Run locally
 

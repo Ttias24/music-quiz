@@ -1,5 +1,6 @@
 // Built-in deck: [year of original release, artist, title]
-// Years are the original release year (not remasters). Edit freely.
+// Year = when the song was FIRST released, on an album or a single, whichever came first
+// (not remasters or re-releases). Edit freely.
 window.ND_SONGS = [
   // 1950s
   [1951, "Nat King Cole", "Unforgettable"],
@@ -125,13 +126,13 @@ window.ND_SONGS = [
   [1978, "Chic", "Le Freak"],
   [1978, "Village People", "Y.M.C.A."],
   [1978, "Boney M.", "Rasputin"],
-  [1978, "Bee Gees", "Night Fever"],
+  [1977, "Bee Gees", "Night Fever"],
   [1978, "Kate Bush", "Wuthering Heights"],
   [1979, "Pink Floyd", "Another Brick in the Wall, Pt. 2"],
   [1979, "The Clash", "London Calling"],
   [1979, "Kiss", "I Was Made for Lovin' You"],
   [1979, "AC/DC", "Highway to Hell"],
-  [1979, "Blondie", "Heart of Glass"],
+  [1978, "Blondie", "Heart of Glass"],
   [1979, "Electric Light Orchestra", "Don't Bring Me Down"],
   [1979, "The Buggles", "Video Killed the Radio Star"],
   [1979, "ABBA", "Gimme! Gimme! Gimme! (A Man After Midnight)"],
@@ -150,8 +151,8 @@ window.ND_SONGS = [
   [1982, "Survivor", "Eye of the Tiger"],
   [1982, "Dexys Midnight Runners", "Come On Eileen"],
   [1982, "Duran Duran", "Hungry Like the Wolf"],
-  [1983, "Michael Jackson", "Billie Jean"],
-  [1983, "Michael Jackson", "Beat It"],
+  [1982, "Michael Jackson", "Billie Jean"],
+  [1982, "Michael Jackson", "Beat It"],
   [1983, "The Police", "Every Breath You Take"],
   [1983, "Eurythmics", "Sweet Dreams (Are Made of This)"],
   [1983, "Cyndi Lauper", "Girls Just Want to Have Fun"],
@@ -176,7 +177,7 @@ window.ND_SONGS = [
   [1988, "Tracy Chapman", "Fast Car"],
   [1988, "Bobby McFerrin", "Don't Worry, Be Happy"],
   [1989, "Madonna", "Like a Prayer"],
-  [1989, "Roxette", "The Look"],
+  [1988, "Roxette", "The Look"],
 
   // 1990s
   [1991, "Nirvana", "Smells Like Teen Spirit"],
@@ -185,7 +186,7 @@ window.ND_SONGS = [
   [1991, "Michael Jackson", "Black or White"],
   [1992, "Radiohead", "Creep"],
   [1992, "Whitney Houston", "I Will Always Love You"],
-  [1992, "Red Hot Chili Peppers", "Under the Bridge"],
+  [1991, "Red Hot Chili Peppers", "Under the Bridge"],
   [1992, "Snap!", "Rhythm Is a Dancer"],
   [1992, "Dr. Alban", "It's My Life"],
   [1992, "Ace of Base", "All That She Wants"],
@@ -202,7 +203,7 @@ window.ND_SONGS = [
   [1996, "Spice Girls", "Wannabe"],
   [1996, "Fugees", "Killing Me Softly"],
   [1996, "The Cardigans", "Lovefool"],
-  [1996, "No Doubt", "Don't Speak"],
+  [1995, "No Doubt", "Don't Speak"],
   [1997, "Blur", "Song 2"],
   [1997, "Aqua", "Barbie Girl"],
   [1997, "Hanson", "MMMBop"],
@@ -233,7 +234,7 @@ window.ND_SONGS = [
   [2003, "Beyoncé", "Crazy in Love"],
   [2003, "The White Stripes", "Seven Nation Army"],
   [2003, "Linkin Park", "Numb"],
-  [2004, "Britney Spears", "Toxic"],
+  [2003, "Britney Spears", "Toxic"],
   [2004, "Usher", "Yeah!"],
   [2004, "Kelly Clarkson", "Since U Been Gone"],
   [2004, "The Killers", "Somebody Told Me"],
