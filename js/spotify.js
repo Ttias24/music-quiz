@@ -140,9 +140,32 @@ window.SpotifyApi = (() => {
     return (j && j.devices) || [];
   }
 
+  // Make a device the one Spotify plays on (wakes up an app that's open but idle).
+  async function transfer(deviceId) {
+    await api('/me/player', { method: 'PUT', body: JSON.stringify({ device_ids: [deviceId], play: false }) });
+  }
+
+  // Which device to play on: the chosen one (by id, or by name since ids can change),
+  // else whatever is playing now, else a computer, else any device Spotify can control.
+  async function pickDevice(preferId, preferName) {
+    const list = (await devices()).filter(d => !d.is_restricted);
+    return list.find(d => d.id === preferId) || (preferName && list.find(d => d.name === preferName))
+      || list.find(d => d.is_active) || list.find(d => d.type === 'Computer') || list[0] || null;
+  }
+
+  // Spotify answers 404 when a device is open but idle, or (in-browser player) not registered yet:
+  // hand playback to it and try again.
   async function play(uri, deviceId, positionMs) {
     const qs = deviceId ? '?device_id=' + encodeURIComponent(deviceId) : '';
-    await api('/me/player/play' + qs, { method: 'PUT', body: JSON.stringify({ uris: [uri], position_ms: positionMs || 0 }) });
+    const body = JSON.stringify({ uris: [uri], position_ms: positionMs || 0 });
+    for (let attempt = 0; ; attempt++) {
+      try { return await api('/me/player/play' + qs, { method: 'PUT', body }); }
+      catch (e) {
+        if (e.status !== 404 || !deviceId || attempt >= 3) throw e;
+        try { await transfer(deviceId); } catch (_) { /* retry anyway */ }
+        await new Promise(r => setTimeout(r, 700 * (attempt + 1)));
+      }
+    }
   }
   async function pause(deviceId) {
     const qs = deviceId ? '?device_id=' + encodeURIComponent(deviceId) : '';
@@ -243,6 +266,6 @@ window.SpotifyApi = (() => {
 
   return {
     redirectUri, clientId, setClientId, isConnected, login, handleRedirect, logout, me,
-    search, devices, play, pause, resume, myPlaylists, playlist, earliestYear, initPlayer, activate,
+    search, devices, pickDevice, transfer, play, pause, resume, myPlaylists, playlist, earliestYear, initPlayer, activate,
   };
 })();

@@ -488,7 +488,13 @@
         audio.src = media.url; audio.currentTime = 0;
         await audio.play();
       } else {
-        const dev = S.spotifyOut === 'browser' ? await ensureSdk() : (S.deviceId || undefined);
+        let dev;
+        if (S.spotifyOut === 'browser') dev = await ensureSdk();
+        else {
+          const d = await SpotifyApi.pickDevice(S.deviceId, S.deviceName);
+          if (!d) throw Object.assign(new Error('nodevice'), { noDevice: true });
+          dev = d.id; media.devName = d.name;
+        }
         await SpotifyApi.play(media.uri, dev, startPos());
         media.dev = dev; media.started = true;
       }
@@ -503,7 +509,12 @@
 
   function playError(e) {
     if (e && e.name === 'NotAllowedError') return 'The browser blocked autoplay. Press Play.';
-    if (e && (e.reason === 'NO_ACTIVE_DEVICE' || e.status === 404)) return 'No active Spotify device. Open Spotify on the device, play anything for a second, then refresh devices in setup.';
+    const who = ui.spUser ? ` as ${ui.spUser.display_name || ui.spUser.id}` : '';
+    if (e && e.noDevice) return `Spotify can't see any device signed in${who}. Open the Spotify app on your phone or computer, check it's the same account, then press Play.`;
+    if (e && (e.reason === 'NO_ACTIVE_DEVICE' || e.status === 404)) {
+      if (S.spotifyOut === 'browser') return 'The in-browser Spotify player is not answering. In setup → Music, pick "On a Spotify device" instead.';
+      return `Spotify couldn't reach ${media && media.devName ? '“' + media.devName + '”' : 'the device'}. Play any song on it for a second, then press Play here.`;
+    }
     if (e && (e.reason === 'PREMIUM_REQUIRED' || e.status === 403)) return 'Spotify said no: playback control needs Premium (' + e.message + ').';
     return (e && e.message) || 'Playback failed.';
   }
@@ -764,9 +775,9 @@
         ${radio('spotifyOut', 'qr', S.spotifyOut, 'QR only', 'Nothing plays here; the code opens the song in the Spotify app. That screen shows the title, so whoever scans keeps the phone face down.')}
       </div>
       ${S.spotifyOut === 'device' ? `<div class="field"><span>Device</span><div class="row">
-          <select data-field="deviceId"><option value="">Whatever is active</option>${devOpts}</select>
+          <select data-field="deviceId"><option value="">Automatic (the one playing, else a computer)</option>${devOpts}</select>
           <button class="btn" data-act="spDevices" ${sp ? '' : 'disabled'}>⟳ Refresh</button></div>
-          <p class="note">Device missing? Open Spotify on it and play anything for a second, then refresh.</p></div>` : ''}
+          <p class="note">${sp && ui.spUser ? (ui.devices.length ? `Spotify sees ${ui.devices.length === 1 ? 'one device' : ui.devices.length + ' devices'} on ${esc(ui.spUser.display_name || ui.spUser.id)}'s account.` : `Spotify sees no devices on ${esc(ui.spUser.display_name || ui.spUser.id)}'s account right now.`) + ' ' : ''}Device missing? Open the Spotify app on it, signed in to the same account, then press Refresh. It doesn't have to be playing.</p></div>` : ''}
       ${S.spotifyOut !== 'qr' ? `<div class="row" style="margin-top:10px">
         <label class="field" style="flex:1"><span>Start the song</span><select data-field="start">
           <option value="start" ${S.start === 'start' ? 'selected' : ''}>From the beginning</option>
@@ -1082,6 +1093,7 @@
       return;
     }
     if (f === 'listOn') { const l = S.lists.find(x => x.id === t.dataset.id); if (l) l.on = t.checked; }
+    else if (f === 'deviceId') { S.deviceId = t.value; S.deviceName = ((ui.devices || []).find(d => d.id === t.value) || {}).name || ''; }
     else if (t.type === 'checkbox') S[f] = t.checked;
     else if (f === 'customText') S.customText = t.value;
     else S[f] = t.value;
