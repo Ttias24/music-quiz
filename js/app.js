@@ -9,9 +9,17 @@
   const dLabel = d => (d < 2000 ? `${String(d).slice(2)}s` : `${d}s`);
   const dVar = d => `var(--d${d})`;
   const COLORS = ['#ff3d7f', '#39c6f4', '#f2c14e', '#8bd450', '#9d8cff', '#ff8a3d', '#2ee6b6', '#ff5ad1', '#d4a373', '#e9eef5'];
-  const keyOf = s => `${s.artist}|${s.title}`.toLowerCase();
+  // Same song = same main artist + title, ignoring "- Remastered 2011", "(feat. …)", accents and punctuation.
+  const normT = s => String(s || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
+    .replace(/\s+-\s+.*$/, ' ').replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+  const mainA = a => normT(String(a || '').split(/\s+(?:&|feat\.?|ft\.?|x|with|and)\s+|,/i)[0]);
+  const keyOf = s => s._k || `${mainA(s.artist)}|${normT(s.title)}`;
+  const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
-  const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full */ } };
+  const save = (k, v) => {
+    try { localStorage.setItem(k, JSON.stringify(v)); }
+    catch (e) { if (!save.warned) { save.warned = true; setTimeout(() => flash('This browser\'s storage is full. Remove a saved playlist you no longer use.', 'bad'), 0); } }
+  };
   const rand = n => Math.floor(Math.random() * n);
   const SONGS = (window.ND_SONGS || []).map(([year, artist, title]) => ({ year, artist, title }));
   const ITUNES = 'https://audio-ssl.itunes.apple.com/itunes-assets/';
@@ -33,6 +41,9 @@
     useBuiltIn: true,
     customText: '',
     lists: [],                // saved Spotify playlists: { id, name, songs, on }
+    past: [],                 // songs that have come up: { k, artist, title, year, at }
+    usePast: false,           // false = never draw past songs again
+    records: {},              // all-time stats per player name: { games, wins, correct }
   };
   const S = Object.assign({}, DEFAULTS, load('nd_settings', {}));
   if (S.imported && S.imported.length) { S.lists = [...(S.lists || []), { id: 'imported', name: 'Imported songs', songs: S.imported, on: true }]; }
@@ -72,32 +83,53 @@
     }
     return out;
   }
+  const pastKeys = () => new Set((S.past || []).map(x => x.k));
+  // All songs you can draw: ticked lists merged, each song once (even if it's in several lists),
+  // minus songs that have come up before (unless "Past songs" is ticked).
   function fullDeck() {
     const map = new Map();
     const fromLists = (S.lists || []).filter(l => l.on).flatMap(l => l.songs.map(x => ({ ...x, list: l.id })));
     for (const s of [...(S.useBuiltIn ? SONGS : []), ...parseCustom(S.customText), ...fromLists]) {
       const k = keyOf(s);
-      if (!map.has(k)) map.set(k, { ...s });
-      else if (s.uri && !map.get(k).uri) Object.assign(map.get(k), { uri: s.uri });
+      const have = map.get(k);
+      if (!have) map.set(k, { ...s, _k: k });
+      else {
+        if (s.uri && !have.uri) have.uri = s.uri;
+        if (s.isrc && !have.isrc) have.isrc = s.isrc;
+      }
     }
-    return [...map.values()];
+    const past = S.usePast ? null : pastKeys();
+    return [...map.values()].filter(x => !past || !past.has(x._k));
   }
   function deckCounts() {
     const c = {};
     for (const s of fullDeck()) { const d = decadeOf(s.year); c[d] = (c[d] || 0) + 1; }
     return c;
   }
-  function draw(pool) {
+  // Marble bag: two marbles per decade, drawn without putting back, so every decade comes up about equally
+  // often no matter how many songs it has. The bag is topped up before it runs empty, so nobody can work out
+  // the last decade. Then a random YEAR inside that decade, then a song, so one busy year doesn't dominate.
+  function draw(pool, useBag) {
     const by = {};
     for (const s of pool) (by[decadeOf(s.year)] = by[decadeOf(s.year)] || []).push(s);
-    const ds = Object.keys(by);
+    const ds = Object.keys(by).map(Number);
     if (!ds.length) return null;
-    const list = by[ds[rand(ds.length)]];   // pick a decade first, so rare decades still come up
+    let d;
+    if (useBag && G) {
+      G.bag = (G.bag || []).filter(x => by[x]);
+      if (G.bag.length <= 2) G.bag = shuffle([...G.bag, ...ds, ...ds]);
+      d = G.bag.pop();
+    } else d = ds[rand(ds.length)];
+    const byYear = {};
+    for (const s of by[d]) (byYear[s.year] = byYear[s.year] || []).push(s);
+    const ys = Object.keys(byYear);
+    const list = byYear[ys[rand(ys.length)]];
     return list[rand(list.length)];
   }
 
   // ---------- game ----------
   function startGame(samePlayers) {
+    finalizeGame();
     const names = samePlayers ? G.players.map(p => p.name) : S.players.map(n => n.trim()).filter(Boolean);
     if (!names.length) return flash('Add at least one player.', 'bad');
     if (!S.decades.length) return flash('Pick at least one decade.', 'bad');
@@ -148,7 +180,10 @@
     if (req) {
       let sub = pool.filter(s => decadeOf(s.year) === req.d);
       // Nothing left from that decade in the chosen lists? Bring in songs from the built-in hits.
-      if (!sub.length) sub = SONGS.filter(s => decadeOf(s.year) === req.d && !G.used.includes(keyOf(s))).map(s => ({ ...s, added: true }));
+      if (!sub.length) {
+        const past = S.usePast ? new Set() : pastKeys();
+        sub = SONGS.filter(s => decadeOf(s.year) === req.d && !G.used.includes(keyOf(s)) && !past.has(keyOf(s))).map(s => ({ ...s, _k: keyOf(s), added: true }));
+      }
       if (sub.length) pool = sub;
       else {
         const who = player(req.by);
@@ -158,16 +193,16 @@
         G.queue.shift(); req = null;
       }
     }
-    if (!pool.length) { undoStack.pop(); return flash('Out of songs! Add more songs in setup.', 'bad'); }
+    if (!pool.length) { undoStack.pop(); return flash('Out of songs! Tick more lists, or tick “Past songs” in setup to allow songs you have heard before.', 'bad'); }
     ui.busy = true; ui.showQR = false; ui.newSlot = null; ui.wildFor = null;
     G.round = { status: 'loading' }; render();
     let lastErr = null;
     try {
       for (let attempt = 0; attempt < 6 && pool.length; attempt++) {
-        const song = draw(pool);
+        const song = draw(pool, !req);
         pool.splice(pool.indexOf(song), 1);
         G.used.push(keyOf(song));
-        if (song.list && !song.checked) {
+        if (song.list && (!song.checked || !song.refined)) {
           await checkYear(song);
           if (!G.decades.includes(decadeOf(song.year)) || (req && decadeOf(song.year) !== req.d)) { attempt--; continue; }
         }
@@ -176,6 +211,7 @@
         if (m) {
           media = m; G.roundNo++;
           G.round = { status: 'playing', song, winner: undefined };
+          addPast(song);
           if (req) {
             req.left--;
             G.round.req = { d: req.d, by: req.by, left: req.left };
@@ -191,11 +227,20 @@
     } finally { ui.busy = false; render(); }
   }
 
+  // Every song that comes up goes into "Past songs", so it won't come up again in later sessions.
+  function addPast(song) {
+    S.past = S.past || [];
+    const k = keyOf(song);
+    if (!S.past.some(x => x.k === k)) S.past.push({ k, artist: song.artist, title: song.title, year: song.year, at: Date.now() });
+    saveS();
+  }
+
   // Write a corrected year back into the saved playlist, so it is right next time too.
   function rememberSong(song) {
     const k = keyOf(song);
     for (const l of (S.lists || [])) for (const x of l.songs) {
-      if (keyOf(x) === k) Object.assign(x, { year: song.year, checked: true, albumYear: song.albumYear, yearSrc: song.yearSrc });
+      if (keyOf(x) !== k || (x.yearSrc === 'host' && song.yearSrc !== 'host')) continue;
+      Object.assign(x, { albumYear: x.albumYear || x.year, year: song.year, checked: true, refined: !!song.refined, yearSrc: song.yearSrc });
     }
     saveS();
   }
@@ -203,33 +248,119 @@
   // Find the first-release year of a playlist song (see years.js) and remember it.
   async function checkYear(song) {
     try {
-      const r = await Years.find(song);
       if (!song.albumYear) song.albumYear = song.year;
-      song.year = r.year; song.yearSrc = r.source;
-    } catch (e) { /* keep album year */ }
-    song.checked = true;
+      if (song.checked && song.yearSrc === 'MusicBrainz') {
+        const y = await Years.refine(song);
+        if (y) { song.year = y; song.yearSrc = 'MusicBrainz single'; }
+      } else if (!song.checked) {
+        const r = await Years.find(song);
+        song.year = Math.min(r.year, song.albumYear); song.yearSrc = r.source;
+      }
+    } catch (e) { /* keep what we have */ }
+    song.checked = true; song.refined = true;
     rememberSong(song);
   }
 
-  // Check every saved playlist song in the background (~1–2 s per song), so years are right before you play.
+  // Check every saved playlist song in the background, so years are right before you play.
+  // Pass 1: ~25 songs per MusicBrainz request by ISRC (3000 songs ≈ 5 minutes). Songs are playable after this.
+  // Pass 2: songs pass 1 couldn't match get the full per-song lookup (~2–3 s each).
+  // Pass 3: "double-check" ISRC-dated songs for an earlier original single (remasters, re-recordings), ~1 s each,
+  //         most suspicious first. Progress is saved, so it carries on next time the page is open.
   let checkerRunning = false;
+  function showProgress(l, label, done, total) {
+    ui.checking = { id: l.id, done, total };
+    const el = document.getElementById('chk-' + l.id);
+    if (el) el.textContent = `${label} ${done}/${total}…`;
+  }
+  function markChecked(x, year, source, refined) {
+    if (!x.albumYear) x.albumYear = x.year;
+    x.year = Math.min(year, x.albumYear); x.yearSrc = source; x.checked = true;
+    if (refined) x.refined = true;
+  }
+  // Songs that are in several lists (or several versions of one song) share one check.
+  function buildIndex() {
+    const idx = new Map();
+    for (const l of (S.lists || [])) for (const x of l.songs) { const k = keyOf(x); (idx.get(k) || idx.set(k, []).get(k)).push(x); }
+    return idx;
+  }
+  function share(x, idx) {
+    for (const y of (idx.get(keyOf(x)) || [])) {
+      if (y === x || y.yearSrc === 'host') continue;
+      if (!y.albumYear) y.albumYear = y.year;
+      Object.assign(y, { year: x.year, yearSrc: x.yearSrc, checked: x.checked, refined: !!x.refined });
+    }
+  }
   async function checkAllYears() {
     if (checkerRunning) return;
     checkerRunning = true;
+    const idx = buildIndex();
+    // Songs already checked in another list (or as another version) are copied, not looked up again.
+    for (const group of idx.values()) {
+      if (group.length < 2) continue;
+      const best = group.find(y => y.yearSrc === 'host') || group.find(y => y.refined && y.checked) || group.find(y => y.checked);
+      if (best) for (const y of group) if (y !== best && y.yearSrc !== 'host' && (!y.checked || (best.refined && !y.refined))) {
+        if (!y.albumYear) y.albumYear = y.year;
+        Object.assign(y, { year: best.year, yearSrc: best.yearSrc, checked: true, refined: !!best.refined });
+      }
+    }
+    saveS();
+    if (ui.screen === 'setup' && !(document.activeElement && document.activeElement.closest('input, textarea'))) render();
     try {
+      // Pass 1
+      let fails = 0;
+      for (const l of (S.lists || [])) {
+        let batch;
+        const pick25 = () => {
+          const seen = new Set(), out = [];
+          for (const y of l.songs) {
+            if (out.length >= 25) break;
+            if (y.checked || !y.isrc || y.isrcTried || seen.has(keyOf(y))) continue;
+            seen.add(keyOf(y)); out.push(y);
+          }
+          return out;
+        };
+        while ((batch = pick25()).length) {
+          showProgress(l, 'Checking years', l.songs.filter(y => y.checked).length, l.songs.length);
+          let found;
+          try { found = await Years.byIsrcBatch(batch); fails = 0; }
+          catch (e) { if (++fails >= 5) return; await new Promise(r => setTimeout(r, 5000)); continue; }
+          for (const x of batch) {
+            if (found.has(x.isrc)) { markChecked(x, found.get(x.isrc), 'MusicBrainz', false); share(x, idx); }
+            else x.isrcTried = true;
+          }
+          saveS();
+        }
+      }
+      // Pass 2
+      let n = 0;
       for (;;) {
         const l = (S.lists || []).find(x => x.songs.some(y => !y.checked));
         if (!l) break;
-        const song = l.songs.find(y => !y.checked);
-        const done = l.songs.filter(y => y.checked).length;
-        ui.checking = { id: l.id, done, total: l.songs.length };
-        const el = document.getElementById('chk-' + l.id);
-        if (el) el.textContent = `Checking years ${done}/${l.songs.length}…`;
-        await checkYear(song);
+        const x = l.songs.find(y => !y.checked);
+        showProgress(l, 'Checking years', l.songs.filter(y => y.checked).length, l.songs.length);
+        try { const r = await Years.find(x); markChecked(x, r.year, r.source, true); }
+        catch (e) { x.checked = true; x.refined = true; }
+        share(x, idx);
+        if (++n % 10 === 0) saveS();
       }
+      saveS();
+      // Pass 3
+      for (const l of (S.lists || [])) {
+        const todo = l.songs.filter(y => y.checked && !y.refined && y.yearSrc === 'MusicBrainz')
+          .sort((a, b) => Years.refinePriority(b) - Years.refinePriority(a));
+        const total = l.songs.filter(y => y.yearSrc === 'MusicBrainz' || y.refined).length;
+        for (const x of todo) {
+          if (x.refined) continue;   // done meanwhile (drawn in a game)
+          showProgress(l, 'Double-checking', l.songs.filter(y => y.refined).length, total);
+          try { const y = await Years.refine(x); if (y) { x.year = y; x.yearSrc = 'MusicBrainz single'; } x.refined = true; share(x, idx); }
+          catch (e) { await new Promise(r => setTimeout(r, 5000)); }
+          if (++n % 10 === 0) saveS();
+        }
+      }
+      saveS();
     } finally {
       checkerRunning = false; ui.checking = null;
-      if (ui.screen === 'setup' && !document.activeElement.closest('input, textarea')) render();
+      if (ui.screen === 'setup' && !(document.activeElement && document.activeElement.closest('input, textarea'))) render();
     }
   }
 
@@ -241,7 +372,7 @@
     if (!y || y < 1900 || y > new Date().getFullYear() + 1) return;
     pushUndo();
     if (!r.song.albumYear) r.song.albumYear = r.song.year;
-    r.song.year = y; r.song.checked = true; r.song.yearSrc = 'host'; rememberSong(r.song);
+    r.song.year = y; r.song.checked = true; r.song.refined = true; r.song.yearSrc = 'host'; rememberSong(r.song);
     saveG(); render();
   }
 
@@ -259,6 +390,10 @@
     pushUndo();
     r.winner = pid;
     const d = decadeOf(r.song.year);
+    if (pid) {
+      const p = player(pid);
+      (p.won = p.won || []).push({ year: r.song.year, artist: r.song.artist, title: r.song.title, n: G.roundNo });
+    }
     if (pid && !G.decades.includes(d)) {
       const p = player(pid); p.tokens++; r.result = 'outside';
       log(`${p.name} got “${r.song.title}” (${r.song.year}), not a decade in this game: +1 token`);
@@ -298,6 +433,17 @@
     ui.wildFor = null; ui.newSlot = pid + d;
     log(`${p.name} spends ${G.wildCost} tokens to unlock the ${dLabel(d)}`);
     checkWin(); saveG(); render();
+  }
+
+  function finalizeGame() {
+    if (!G || !G.over || G.recorded) return;
+    S.records = S.records || {};
+    for (const p of G.players) {
+      const r = S.records[p.name] = S.records[p.name] || { games: 0, wins: 0, correct: 0 };
+      r.games++; r.correct += (p.won || []).length;
+      if (p.id === G.over.id) r.wins++;
+    }
+    G.recorded = true; saveS(); saveG();
   }
 
   function checkWin() {
@@ -446,13 +592,95 @@
     } catch (e) { flash(playlistError(e), 'bad'); }
     ui.busy = false; render();
   }
+  function scoresHTML() {
+    const rec = Object.entries(S.records || {}).sort((a, b) => b[1].wins - a[1].wins || b[1].correct - a[1].correct);
+    const game = G ? [...G.players].sort((a, b) => (b.won || []).length - (a.won || []).length) : [];
+    return `<div class="overlay" data-act="closeModal"><div class="modal wide" data-stop>
+      ${G ? `<h2>This game</h2>
+      <div class="scoregrid">${game.map(p => {
+        const n = G.decades.filter(d => p.cards[d]).length;
+        return `<div class="scorecard" style="--c:${p.color}">
+          <div class="board-head"><span class="pname">${esc(p.name)}</span><span class="progress">${(p.won || []).length}<small> right</small></span></div>
+          <p class="muted small" style="margin:0 0 6px">${n}/${G.decades.length} decades · ${p.tokens} tokens</p>
+          <ol class="wonlist">${(p.won || []).map(w => `<li><span class="ychip" style="--d:${dVar(Math.min(2020, Math.max(1950, decadeOf(w.year))))}">${w.year}</span> ${esc(w.title)} <span class="muted">${esc(w.artist)}</span></li>`).join('') || '<li class="muted">No songs yet</li>'}</ol>
+        </div>`;
+      }).join('')}</div>` : ''}
+      <h2 style="margin-top:18px">All-time</h2>
+      ${rec.length ? `<table class="rectable"><thead><tr><th>Player</th><th>Games</th><th>Wins</th><th>Songs right</th><th>Per game</th></tr></thead><tbody>
+        ${rec.map(([name, r]) => `<tr><td>${esc(name)}</td><td>${r.games}</td><td>${r.wins}</td><td>${r.correct}</td><td>${r.games ? (r.correct / r.games).toFixed(1) : '–'}</td></tr>`).join('')}</tbody></table>`
+        : '<p class="note">Finished games are counted here (by player name).</p>'}
+      <div class="close-row">${rec.length ? '<button class="btn ghost danger" data-act="resetRecords">Reset all-time</button>' : ''}<button class="btn primary" data-act="closeModal">Close</button></div>
+    </div></div>`;
+  }
+
+  function pastHTML() {
+    const list = [...(S.past || [])].reverse();
+    return `<div class="overlay" data-act="closeModal"><div class="modal wide" data-stop>
+      <h2>Past songs (${list.length})</h2>
+      <p class="note">Songs that have already come up. While “Past songs” is unticked in setup, none of these will be drawn again. Remove a song to allow it again.</p>
+      <div class="revlist">${list.slice(0, 400).map(x => `<div class="revrow"><span class="ychip" style="--d:${dVar(Math.min(2020, Math.max(1950, decadeOf(x.year))))}">${x.year}</span>
+        <span style="flex:1"><b>${esc(x.title)}</b> <span class="muted">${esc(x.artist)}</span></span>
+        <button class="btn tiny ghost" data-act="pastRm" data-k="${esc(x.k)}" title="Allow this song again">✕</button></div>`).join('') || '<p class="note">Nothing yet.</p>'}</div>
+      ${list.length > 400 ? `<p class="note">Showing the 400 most recent.</p>` : ''}
+      <div class="close-row">${list.length ? '<button class="btn ghost danger" data-act="pastClear">Clear all</button>' : ''}<button class="btn primary" data-act="closeModal">Done</button></div>
+    </div></div>`;
+  }
+
+  const isSure = x => /^(MusicBrainz|host)/.test(x.yearSrc || '');
+
+  function reviewHTML() {
+    const m = ui.modal;
+    const l = (S.lists || []).find(x => x.id === m.id);
+    if (!l) return '';
+    const q = (m.q || '').toLowerCase();
+    const groups = {
+      unsure: l.songs.filter(x => x.checked && !isSure(x)),
+      fixed: l.songs.filter(x => x.albumYear && x.albumYear !== x.year),
+      all: l.songs,
+    };
+    let rows = groups[m.filter] || groups.unsure;
+    if (q) rows = rows.filter(x => (x.artist + ' ' + x.title + ' ' + x.year).toLowerCase().includes(q));
+    const shown = rows.slice(0, 200);
+    const tab = (k, label) => `<button class="btn tiny ${m.filter === k ? 'primary' : ''}" data-act="revTab" data-k="${k}">${label} (${groups[k].length})</button>`;
+    return `<div class="overlay" data-act="closeModal"><div class="modal wide" data-stop>
+      <h2>Release years: ${esc(l.name)}</h2>
+      <p class="note">“Unconfirmed” means MusicBrainz didn't know the song, so the year is Spotify's best guess. Change a year and it's saved right away.</p>
+      <div class="row">${tab('unsure', 'Unconfirmed')}${tab('fixed', 'Corrected')}${tab('all', 'All')}
+        <input id="rev-q" data-field="revQ" value="${esc(m.q || '')}" placeholder="Search artist or title" autocomplete="off" style="flex:1;min-width:160px"></div>
+      <div class="revlist">${shown.map(x => {
+        const i = l.songs.indexOf(x);
+        return `<div class="revrow"><input type="number" min="1900" max="2100" value="${x.year}" data-field="revYear" data-i="${i}" aria-label="Year">
+          <span><b>${esc(x.title)}</b> <span class="muted">${esc(x.artist)}</span><br>
+          <small class="muted">${x.yearSrc === 'host' ? 'set by you' : x.yearSrc ? esc(x.yearSrc) : 'not checked yet'}${x.albumYear && x.albumYear !== x.year ? ` · Spotify album ${x.albumYear}` : ''}</small></span></div>`;
+      }).join('') || '<p class="note">Nothing here.</p>'}</div>
+      ${rows.length > shown.length ? `<p class="note">Showing 200 of ${rows.length}. Search to narrow it down.</p>` : ''}
+      <div class="close-row"><button class="btn primary" data-act="closeModal">Done</button></div>
+    </div></div>`;
+  }
+
+  // "In play: 3 280 songs (120 in more than one list, 45 already played)"
+  function deckNote() {
+    const all = (S.lists || []).filter(l => l.on).reduce((n, l) => n + l.songs.length, 0)
+      + (S.useBuiltIn ? SONGS.length : 0) + parseCustom(S.customText).length;
+    if (!all) return '';
+    const savedPast = S.usePast;
+    S.usePast = true; const uniq = fullDeck().length; S.usePast = savedPast;
+    const play = S.usePast ? uniq : fullDeck().length;
+    const bits = [];
+    if (all > uniq) bits.push(`${all - uniq} duplicates merged`);
+    if (uniq > play) bits.push(`${uniq - play} already played`);
+    return `<b>In play: ${play} songs</b>${bits.length ? ` (${bits.join(', ')})` : ''}.`;
+  }
+
   function listSummary(l) {
     const ys = l.songs.map(x => x.year).sort((a, b) => a - b);
     const done = l.songs.filter(x => x.checked).length;
     const fixed = l.songs.filter(x => x.albumYear && x.albumYear !== x.year).length;
+    const unsure = l.songs.filter(x => x.checked && !isSure(x)).length;
+    const toRefine = l.songs.filter(x => x.yearSrc === 'MusicBrainz' && !x.refined).length;
     const status = done < l.songs.length
       ? `<span id="chk-${esc(l.id)}">Checking years ${done}/${l.songs.length}…</span>`
-      : `years checked${fixed ? `, ${fixed} corrected` : ''}`;
+      : `${fixed} corrected, ${unsure} unconfirmed${toRefine ? ` · <span id="chk-${esc(l.id)}">double-checking, ${toRefine} to go…</span>` : ''}`;
     return ys.length ? `${ys.length} songs · ${ys[0]}–${ys[ys.length - 1]} · ${status}` : 'empty';
   }
 
@@ -557,10 +785,14 @@
           <button class="btn ghost" data-act="addPlayer" ${S.players.length >= 10 ? 'disabled' : ''}>+ Add player</button>
         </section>
         <section class="card"><h2><span class="step">2</span>Songs <span class="pill">${total} in the deck</span></h2>
-          <p class="note" style="margin-top:-6px">Tick the lists to draw from this game. Mix as many as you like.</p>
+          <p class="note" style="margin-top:-6px">Tick the lists to draw from this game. Mix as many as you like. ${deckNote()}</p>
           <label class="check"><input type="checkbox" data-field="useBuiltIn" ${S.useBuiltIn ? 'checked' : ''}><span><b>Built-in hits</b> <span class="muted small">${SONGS.length} songs · 1951–2025</span></span></label>
+          <div class="listrow">
+            <label class="check"><input type="checkbox" data-field="usePast" ${S.usePast ? 'checked' : ''}><span><b>Past songs</b> <span class="muted small">${(S.past || []).length} already played · ${S.usePast ? 'can come up again' : 'skipped'}</span></span></label>
+            <button class="btn tiny ghost" data-act="pastView" ${(S.past || []).length ? '' : 'disabled'}>View</button></div>
           ${(S.lists || []).map(l => `<div class="listrow">
             <label class="check"><input type="checkbox" data-field="listOn" data-id="${esc(l.id)}" ${l.on ? 'checked' : ''}><span><b>${esc(l.name)}</b> <span class="muted small">${listSummary(l)}</span></span></label>
+            <button class="btn tiny ghost" data-act="review" data-id="${esc(l.id)}" title="Review release years">Years</button>
             ${l.id !== 'imported' ? `<button class="btn tiny ghost" data-act="refreshList" data-id="${esc(l.id)}" title="Fetch the latest songs from Spotify" ${sp && !ui.busy ? '' : 'disabled'}>⟳</button>` : ''}
             <button class="btn tiny ghost danger" data-act="rmList" data-id="${esc(l.id)}" title="Remove this list">✕</button></div>`).join('')}
           <div class="sub">
@@ -607,6 +839,7 @@
       <div class="startbar">
         <button class="btn primary big" data-act="start">Start game ▶</button>
         ${G && !G.over ? '<button class="btn" data-act="resume">Back to current game</button>' : ''}
+        ${Object.keys(S.records || {}).length ? '<button class="btn ghost" data-act="scores">All-time scores</button>' : ''}
       </div>
     </main>`;
   }
@@ -709,6 +942,7 @@
           <span class="progress">${n}<small> / ${G.decades.length}</small></span></div>
         <div class="bar"><i style="width:${(100 * n) / G.decades.length}%"></i></div>
         <div class="slots" style="--n:${G.decades.length}">${slots}</div>
+        ${(p.won || []).length ? `<div class="wonrow" title="Songs ${esc(p.name)} got right">${[...p.won].sort((a, b) => a.year - b.year).map(w => `<span class="ychip" style="--d:${dVar(decadeOf(w.year) > 2020 ? 2020 : decadeOf(w.year) < 1950 ? 1950 : decadeOf(w.year))}" title="${esc(w.title)} – ${esc(w.artist)}">${w.year}</span>`).join('')}<span class="muted small">&nbsp;${p.won.length} right</span></div>` : ''}
         <div class="board-foot"><span class="coins" title="Tokens">${coins}</span>
           ${G.wildCost ? `<button class="btn tiny ${picking ? 'primary' : ''}" data-act="wild" data-p="${p.id}" ${canWild || picking ? '' : 'disabled'}>${picking ? 'Cancel' : G.tokenMode === 'request' ? `♪ Request a decade (${G.wildCost})` : `★ Unlock a decade (${G.wildCost})`}</button>` : ''}</div>
       </div>`;
@@ -732,6 +966,7 @@
 
   function gameHTML() {
     const extra = `<span class="pill">Song ${G.roundNo}</span>
+      <button class="btn tiny" data-act="scores">Scores</button>
       <button class="btn tiny" data-act="undo" ${undoStack.length ? '' : 'disabled'} title="Undo (U)">↶ Undo</button>
       <button class="btn tiny ghost" data-act="toSetup">Setup</button>`;
     const logItems = G.log.slice(0, 10).map(l => `<li><span class="n">#${l.n}</span>${esc(l.text)}</li>`).join('');
@@ -746,7 +981,11 @@
 
   function render() {
     const app = $('#app');
-    app.innerHTML = (ui.screen === 'setup' || !G ? setupHTML() : gameHTML()) + (ui.modal === 'rules' ? rulesHTML() : '');
+    app.innerHTML = (ui.screen === 'setup' || !G ? setupHTML() : gameHTML())
+      + (ui.modal === 'rules' ? rulesHTML()
+        : ui.modal && ui.modal.type === 'review' ? reviewHTML()
+        : ui.modal && ui.modal.type === 'scores' ? scoresHTML()
+        : ui.modal && ui.modal.type === 'past' ? pastHTML() : '');
     ui.justRevealed = false;
   }
 
@@ -794,11 +1033,18 @@
       }
       case 'goSpotify': S.source = 'spotify'; saveS(); render(); document.querySelector('[value="spotify"]').scrollIntoView({ block: 'center' }); break;
       case 'fixYear': fixYear(); break;
+      case 'review': ui.modal = { type: 'review', id: el.dataset.id, filter: 'unsure', q: '' }; render(); break;
+      case 'revTab': ui.modal.filter = el.dataset.k; render(); break;
       case 'start':
         if (G && !G.over && G.roundNo > 0 && !confirm('Start a new game? The current game will be lost.')) return;
         startGame(false); break;
       case 'resume': ui.screen = 'game'; render(); break;
-      case 'toSetup': ui.screen = 'setup'; render(); window.scrollTo(0, 0); break;
+      case 'toSetup': finalizeGame(); ui.screen = 'setup'; render(); window.scrollTo(0, 0); break;
+      case 'scores': ui.modal = { type: 'scores' }; render(); break;
+      case 'pastView': ui.modal = { type: 'past' }; render(); break;
+      case 'pastRm': S.past = (S.past || []).filter(x => x.k !== el.dataset.k); saveS(); render(); break;
+      case 'pastClear': if (confirm('Clear the whole Past songs list? All those songs can come up again.')) { S.past = []; saveS(); render(); } break;
+      case 'resetRecords': if (confirm('Reset all-time stats for every player?')) { S.records = {}; saveS(); render(); } break;
       case 'rematch': startGame(true); break;
       case 'newSong': await newSong(); break;
       case 'skip': if (G.round && G.round.song) log(`Skipped “${G.round.song.title}”`); await newSong(); break;
@@ -818,12 +1064,23 @@
     if (!f) return;
     const t = e.target;
     if (f === 'player') { S.players[+t.dataset.i] = t.value; saveS(); return; }
+    if (f === 'revQ') {
+      ui.modal.q = t.value; const pos = t.selectionStart; render();
+      const n = $('#rev-q'); if (n) { n.focus(); n.setSelectionRange(pos, pos); }
+      return;
+    }
     if (f === 'customText') { S.customText = t.value; saveS(); clearTimeout(window.__ct); window.__ct = setTimeout(() => { if (document.activeElement !== t) render(); }, 400); return; }
   });
   document.addEventListener('change', e => {
     const f = e.target.dataset && e.target.dataset.field;
-    if (!f || f === 'player') return;
+    if (!f || f === 'player' || f === 'revQ') return;
     const t = e.target;
+    if (f === 'revYear') {
+      const l = S.lists.find(x => x.id === ui.modal.id); const x = l && l.songs[+t.dataset.i];
+      const y = parseInt(t.value, 10);
+      if (x && y >= 1900 && y <= 2100) { if (!x.albumYear) x.albumYear = x.year; x.year = y; x.yearSrc = 'host'; x.checked = true; x.refined = true; rememberSong(x); }
+      return;
+    }
     if (f === 'listOn') { const l = S.lists.find(x => x.id === t.dataset.id); if (l) l.on = t.checked; }
     else if (t.type === 'checkbox') S[f] = t.checked;
     else if (f === 'customText') S.customText = t.value;

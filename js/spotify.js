@@ -87,6 +87,11 @@ window.SpotifyApi = (() => {
       headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/json', ...(opts.headers || {}) },
     });
     if (r.status === 401 && !retried) { await accessToken(true); return api(path, opts, true); }
+    if (r.status === 429 && (opts._tries || 0) < 4) {
+      const wait = Math.min(30, parseInt(r.headers.get('Retry-After') || '2', 10) || 2);
+      await new Promise(res => setTimeout(res, wait * 1000));
+      return api(path, { ...opts, _tries: (opts._tries || 0) + 1 }, retried);
+    }
     if (r.status === 204 || r.status === 202) return null;
     const text = await r.text();
     let j = null; try { j = text ? JSON.parse(text) : null; } catch { /* not json */ }

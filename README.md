@@ -61,16 +61,33 @@ together with or instead of the built-in deck. Spotify only lets this kind of ap
 
 Spotify dates a track by its album, so a remaster or "Greatest Hits" copy shows the wrong year (for example
 Hotel California as 2017). Spotify's "added to playlist" date is never used. When you save a playlist, the
-quiz checks every song in the background (about 1–2 seconds per song, at MusicBrainz's speed limit):
+quiz checks every song in the background, in three passes (progress is saved, so it carries on next time):
 
-1. The track's **ISRC** (its recording ID) is looked up on [MusicBrainz](https://musicbrainz.org),
-   which links remasters to the original recording and knows its first release date. This handles most songs.
-2. If that fails: the earliest of the song's single on MusicBrainz, the earliest matching release on Spotify,
-   and the album year.
+1. **Fast pass**: the tracks' **ISRCs** (recording IDs) are looked up on [MusicBrainz](https://musicbrainz.org),
+   about 25 songs per request. A 3,000-song list takes about 3–5 minutes. MusicBrainz links remasters to the
+   original recording and knows its first release date.
+2. Songs MusicBrainz didn't match: the earliest of the song's single on MusicBrainz, the earliest matching
+   release on Spotify, and the album year (2–3 seconds per song).
+3. **Double-check**: some remasters and re-recordings have their own ISRC, so every song is also checked
+   against its original single, most suspicious first (titles with "Remastered", "Version", old songs).
+   About 1–2 seconds per song. Each song that's drawn in a game is double-checked before it plays,
+   even if the background pass hasn't reached it yet.
+
+A song that's in several lists, or in a list twice as different versions, is checked once and counted once.
 
 "First released" means the album or the single, whichever came out first (Billie Jean = 1982, the *Thriller* album).
-It's very accurate for well-known songs but not perfect for obscure ones, so the revealed card shows when a year was
-corrected, and the host can press **✎ Fix year**. Corrections are remembered in the saved list.
+In a test with 311 well-known songs, Spotify's album year was in the wrong decade for 171 of them; after checking,
+about 15. The **Years** button on each saved list shows the songs MusicBrainz couldn't confirm and the corrected
+ones, and you can type a better year there. The host can also press **✎ Fix year** on a revealed card.
+
+### Past songs, scores
+
+- Every song that comes up goes into **Past songs** and won't come up again in later sessions. Tick
+  "Past songs" in setup to allow them again, or remove single songs with **View**.
+- Decades are drawn from a **marble bag**: two marbles per decade, drawn without putting back, so each decade
+  comes up about equally often however many songs it has. Within the decade a random year is picked first, then a song.
+- Each player's board shows the years of every song they got right. **Scores** shows this game's songs per player
+  and an all-time table (games, wins, songs right) that counts finished games by player name.
 
 ## Run locally
 
