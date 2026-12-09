@@ -48,7 +48,7 @@ Spotify requires the app owner to have **Premium**, and a "Development mode" app
 1. Open <https://developer.spotify.com/dashboard> → **Create app** (any name/description).
 2. **Redirect URI**: the exact address of the page, e.g. `https://ttias24.github.io/music-quiz/`
    (the setup screen shows the right value with a Copy button). For local testing also add `http://127.0.0.1:8123/`.
-3. Tick **Web API** and **Web Playback SDK**, save.
+3. Press **Add** so the address appears under the box, then **Save**. If the app page has an "APIs used" setting, tick **Web API** and **Web Playback SDK** (newer dashboards may not ask).
 4. Copy the **Client ID** into the setup screen, or into `js/config.js` so it works on every device.
 
 ### Playlists

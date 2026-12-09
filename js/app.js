@@ -522,10 +522,11 @@
                 <button class="btn primary" data-act="spLogin">Connect Spotify</button></div></div>
               <details class="help"><summary>One-time setup (5 minutes)</summary><ol>
                 <li>Go to <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a> and log in with your <b>Premium</b> account.</li>
-                <li>Click <b>Create app</b>. Any name and description works.</li>
-                <li>Under <b>Redirect URIs</b>, paste exactly <code>${esc(SpotifyApi.redirectUri())}</code> <button class="btn tiny" data-act="copyRedirect">Copy</button> and press <b>Add</b>.</li>
-                <li>Under “Which API/SDKs are you planning to use?”, tick <b>Web API</b> and <b>Web Playback SDK</b>. Save.</li>
-                <li>Copy the <b>Client ID</b> from the app page into the box above and press <b>Connect Spotify</b>.</li>
+                <li>Click <b>Create app</b>. Any name and description works. <b>Website</b> can be left empty.</li>
+                <li>Under <b>Redirect URIs</b>, paste exactly <code>${esc(SpotifyApi.redirectUri())}</code> <button class="btn tiny" data-act="copyRedirect">Copy</button> and press <b>Add</b>. It should then appear as a line under the box.</li>
+                <li>Tick the terms box and press <b>Save</b>.</li>
+                <li>If your app page has an <b>APIs used</b> setting, tick <b>Web API</b> and <b>Web Playback SDK</b>. No such setting? Skip this step.</li>
+                <li>Copy the <b>Client ID</b> (under Basic Information) into the box above and press <b>Connect Spotify</b>.</li>
                 <li>Friends with their own Spotify account? Add them under <b>User Management</b> (max 5). You only need it for the host.</li>
               </ol></details>`}
       <div class="field" style="margin-top:14px"><span>Where does the music play?</span></div>
