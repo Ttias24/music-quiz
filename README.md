@@ -28,9 +28,10 @@ index.html          The quiz (setup + game)
 play.html           Hidden phone player that the QR code opens (preview mode)
 css/                Styles (fonts.css = self-hosted Barlow)
 js/app.js           Game logic and screens
-js/songs.js         Built-in deck, ~1000 international hits (2020s lean on radio hits, not TikTok): [year, artist, title] – edit freely
-js/songs-se.js      Built-in Swedish deck ("Svenska hits" in setup), ~150 songs
-js/songs-genres.js  Genre decks, ~300 songs each: Hard rock, Alt rock, Metal, Punk rock (tick them in setup → Songs)
+js/songs.js         Built-in deck, ~1400 international hits (2020s lean on radio hits, not TikTok): [year, artist, title] – edit freely
+js/songs-se.js      Built-in Swedish deck ("Svenska hits", listed with the genres in setup), ~300 songs
+js/songs-genres.js  Genre decks: Hard rock, Alt rock, Metal, Punk rock (~300 each), Disco, Dance, Soul & Motown,
+                    Country, Eurovision (~150–220 each). Tick them in setup → Songs
 js/trivia.js        Bonus questions after the reveal, keyed by "Artist|Title" – add your own
 js/preview.js       30-second previews from Apple Music / Deezer (no login)
 js/spotify.js       Spotify login (PKCE), search, playback, playlists
