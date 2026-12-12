@@ -380,3 +380,13 @@ details.help li { margin: 4px 0; }
 /* Genre decks */
 .genres { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0 14px; margin: 6px 0 4px; padding: 8px 0 2px; border-top: 1px solid var(--line); }
 .genres > .muted { grid-column: 1 / -1; text-transform: uppercase; letter-spacing: .05em; }
+
+/* power-ups */
+.powers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding: 10px; border: 1px dashed var(--line); border-radius: 12px; background: var(--surface-2); }
+.powers p { width: 100%; margin: 0 0 2px; font-size: var(--fs-sm); color: var(--muted); }
+.powers .pw { display: inline-flex; align-items: center; gap: 6px; }
+.powers .cost { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--warn); color: #111; font-weight: 700; font-size: var(--fs-xs); }
+.powers-setup { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 14px; }
+.powers-setup .field > span { display: block; text-transform: none; letter-spacing: 0; font-size: var(--fs-sm); color: var(--text); }
+.spend-card { padding: 12px 14px; margin-bottom: 12px; }
+.spend-card .row { display: flex; align-items: center; gap: 8px; }

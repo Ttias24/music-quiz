@@ -4,12 +4,19 @@ A party music quiz for the browser. A song plays, nobody sees what it is. First 
 **artist or title** and the right **decade** wins the card and fills that decade on their board.
 A correct answer that does not fill a new decade earns a token instead. First to fill every decade wins.
 
-Tokens work in one of two ways (pick under House rules):
+A right answer to a bonus question earns 2 tokens. Spend tokens on power-ups (the **Spend tokens** button on
+each board; online players have their own). Every cost can be changed or turned off under House rules:
 
-- **Unlock a decade**: spend 5 tokens (adjustable) to fill any empty decade straight away.
-- **Request a decade**: spend 3 tokens (adjustable) so the next 3 songs (adjustable) come from a decade you need.
+- **♪ Choose the next decade** (3 tokens): the next 3 songs (adjustable) come from a decade you need.
   Everyone sees which decade it is, so it's a race to name the song, and you still have to win it.
   If your chosen lists have nothing left from that decade, songs are pulled in from the built-in hits.
+- **🚫 Block a player** (2 tokens): that player can't answer the next song (online they can't buzz).
+- **⏭ Force skip** (3 tokens): called it first? Skip the song so nobody gets it.
+- **🎚 Pick the playlist** (1 token): choose which of the ticked lists (built-in, Svenska, a genre, a Spotify
+  playlist, your own songs) the next song comes from.
+- **★ Unlock a decade** (off by default): fill any empty decade straight away.
+
+If a song is skipped, a block on it moves on to the next song.
 
 Plain HTML/CSS/JS, no build step, no server, no tracking. Everything (players, game, saved playlists)
 is stored in the browser's `localStorage`.
@@ -45,7 +52,7 @@ fonts/              Barlow + Barlow Condensed (SIL Open Font License)
 - **Pick a decade**: like Points, but the players take turns choosing the decade of the next song.
 
 In every mode: max 1–3 songs by the same artist per game (default 2), and optional **bonus questions** for about
-120 famous songs (a token in Collect, a point in the points modes). **History** lists every finished game;
+120 famous songs (2 tokens in Collect, a point in the points modes). **History** lists every finished game;
 click one for its full scoreboard and song list.
 
 ## Online play (Discord nights)

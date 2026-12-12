@@ -190,7 +190,7 @@ window.NDOnline = (() => {
 
   function canBuzz() {
     const s = g.s;
-    return s && s.phase === 'game' && s.mode === 'cards' && s.status === 'playing' && !s.buzz && !g.buzzSent && !(s.locked || []).includes(myName());
+    return s && s.phase === 'game' && s.mode === 'cards' && s.status === 'playing' && !s.buzz && !g.buzzSent && !(s.locked || []).includes(myName()) && !(s.blocked || []).includes(myName());
   }
   const myName = () => (g.s && g.s.you && g.s.you[gid]) || g.name;
   function buzz() {
@@ -214,6 +214,14 @@ window.NDOnline = (() => {
       connect();
     } else if (a === 'rename') { g.status = 'name'; clearTimeout(g.timer); leave(); renderGuest(); }
     else if (a === 'buzz') buzz();
+    else if (a === 'spend') { g.spend = g.spend ? null : 'menu'; renderGuest(); }
+    else if (a === 'pwStep') { g.spend = el.dataset.k; renderGuest(); }
+    else if (a === 'pw') {   // ask the host to use a power-up; the host checks it and the log shows it
+      const s = g.s;
+      if (!s || !s.powers) return;
+      toHost({ t: 'power', k: el.dataset.k, arg: el.dataset.v, n: s.roundNo });
+      g.spend = null; renderGuest();
+    }
     else if (a === 'skip') {   // tap again to take the vote back
       const s = g.s;
       if (!s || !s.skip || s.status !== 'playing') return;
@@ -281,8 +289,13 @@ window.NDOnline = (() => {
     else if (rev) status = '';
     const buzzBanner = s.buzz ? `<div class="buzzbanner" style="--c:${s.buzz.color}">🔔 <b>${esc(s.buzz.name)}</b> buzzed first!${s.buzz.name === myName() ? ' Say the answer!' : ''}</div>` : '';
     const locked = (s.locked || []).includes(myName()) && st === 'playing' && !s.buzz;
+    const blocked = (s.blocked || []).includes(myName()) && st === 'playing' && !s.buzz;
     const buzzBtn = !pts && st === 'playing'
-      ? `<button class="buzz" data-g="buzz" ${canBuzz() ? '' : 'disabled'}>${g.buzzSent && !s.buzz ? 'Sent…' : locked ? 'Locked out' : 'BUZZ'}<small>${locked ? 'wrong answer this round' : 'or press Space'}</small></button>` : '';
+      ? `<button class="buzz" data-g="buzz" ${canBuzz() ? '' : 'disabled'}>${g.buzzSent && !s.buzz ? 'Sent…' : blocked ? 'Blocked' : locked ? 'Locked out' : 'BUZZ'}<small>${blocked ? "someone spent tokens: you can't answer this one" : locked ? 'wrong answer this round' : 'or press Space'}</small></button>` : '';
+    const me = s.players.find(p => p.name === myName());
+    const pw = s.powers;
+    const fskip = pw && pw.costs.skip && st === 'playing' && s.buzz && s.buzz.name === myName() && me && me.tokens >= pw.costs.skip
+      ? `<button class="btn" data-g="pw" data-k="skip" title="Nobody gets this song">⏭ Force skip (${pw.costs.skip} tokens)</button>` : '';
     const vol = `<label class="vol" title="Volume"><span aria-hidden="true">🔊</span><input type="range" min="0" max="100" step="5" value="${Math.round(audio.volume * 100)}" data-field="gvol" aria-label="Volume"></label>`;
     const tap = g.needTap ? '<button class="btn primary" data-g="tap">▶ Tap to hear the song</button>' : '';
     const voted = !!(s.skip && s.skip.votes.includes(gid));
@@ -296,13 +309,45 @@ window.NDOnline = (() => {
     return `<div class="game-grid">
       <section class="stage card">${deck}
         <div class="stage-status">${status}</div>
-        ${buzzBanner}${buzzBtn}
+        ${buzzBanner}${fskip ? `<div class="controls">${fskip}</div>` : ''}${buzzBtn}
+        ${(s.notes || []).map(t => `<div class="queue-note">${esc(t)}</div>`).join('')}
         ${s.bonus ? `<div class="bonus"><h3>Bonus question</h3><p class="bq">${esc(s.bonus.q)}</p>${s.bonus.a ? `<p class="ba">${esc(s.bonus.a)}</p>` : ''}</div>` : ''}
         <div class="controls">${tap}${skipBtn}${vol}</div>
         ${s.log && s.log.length ? `<ol class="glog">${s.log.map(l => `<li>${esc(l)}</li>`).join('')}</ol>` : ''}
       </section>
-      <div><section class="boards">${rows}</section>
+      <div>${spendPanel(s, me)}<section class="boards">${rows}</section>
         <p class="muted small" style="margin-top:8px">${esc(s.modeLabel)} · Song ${s.roundNo}${s.total ? ' / ' + s.total : ''} · host: ${esc(s.host)}</p></div></div>`;
+  }
+  // The player's own "Spend tokens" panel. The host checks every request again before using it.
+  function spendPanel(s, me) {
+    const pw = s.powers;
+    if (!pw || !me || s.mode !== 'cards') return '';
+    const c = pw.costs;
+    const all = [
+      { k: 'request', icon: '♪', name: 'Choose the next decade' }, { k: 'block', icon: '🚫', name: 'Block a player' },
+      { k: 'list', icon: '🎚', name: 'Pick the playlist' }, { k: 'unlock', icon: '★', name: pw.need > 1 ? 'Buy a decade card' : 'Unlock a decade' },
+    ].filter(x => c[x.k]);
+    if (!all.length && !c.skip) return '';
+    const open = g.spend;
+    const todo = pw.decades.filter(d => !me.done.includes(d));
+    let body = '';
+    if (open === 'request' || open === 'unlock') {
+      body = `<p>${open === 'request' ? `The next ${pw.reqSongs === 1 ? 'song comes' : pw.reqSongs + ' songs come'} from:` : 'Fill which decade?'}</p>${todo.map(d => `<button class="btn tiny" data-g="pw" data-k="${open}" data-v="${d}">${dLabel(d)}</button>`).join('')}`;
+    } else if (open === 'block') {
+      body = `<p>Who can't answer the next song?</p>${s.players.filter(p => p.name !== me.name).map(p => `<button class="btn tiny pbtn" style="--c:${p.color}" data-g="pw" data-k="block" data-v="${esc(p.name)}" ${(pw.blocksNext || []).includes(p.name) ? 'disabled' : ''}>${esc(p.name)}</button>`).join('')}`;
+    } else if (open === 'list') {
+      body = `<p>Which list should the next song come from?</p>${pw.lists.map(l => `<button class="btn tiny" data-g="pw" data-k="list" data-v="${esc(l.src)}" ${l.left ? '' : 'disabled'}>${esc(l.name)} <span class="muted small">${l.left}</span></button>`).join('')}`;
+    } else if (open) {
+      body = all.map(x => {
+        const why = me.tokens < c[x.k] ? `needs ${c[x.k]} tokens`
+          : (x.k === 'request' || x.k === 'unlock') && !todo.length ? 'all decades done'
+          : x.k === 'list' && (pw.listBusy || pw.lists.filter(l => l.left).length < 2) ? (pw.listBusy ? 'a playlist is already picked' : 'needs 2 or more ticked lists') : '';
+        return `<button class="btn tiny pw" data-g="pwStep" data-k="${x.k}" ${why ? `disabled title="${esc(why)}"` : ''}>${x.icon} ${esc(x.name)} <span class="cost">${c[x.k]}</span></button>`;
+      }).join('') + (c.skip ? `<p class="muted small">⏭ Force skip (${c.skip}): buzz first, then skip the song so nobody gets it.</p>` : '');
+    }
+    return `<section class="card spend-card"><div class="row"><b>🪙 ${me.tokens} token${me.tokens === 1 ? '' : 's'}</b><span class="spacer"></span>
+      ${all.length ? `<button class="btn tiny ${open ? 'primary' : ''}" data-g="spend">${open ? 'Close' : 'Spend tokens'}</button>` : ''}</div>
+      ${open ? `<div class="powers">${body}${open !== 'menu' ? '<button class="btn tiny ghost" data-g="pwStep" data-k="menu">← Back</button>' : ''}</div>` : ''}</section>`;
   }
   function guestOverHTML(s) {
     const o = s.over;
