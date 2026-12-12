@@ -1,9 +1,9 @@
-// Online play: the host's page talks directly to each player's browser (WebRTC via PeerJS).
-// PeerJS's free public broker (0.peerjs.com) is only used to introduce the browsers to each other.
+// Online play: the host and the players meet in a temporary Supabase Realtime channel.
+// Nothing is stored: the room exists only while people are connected to it.
 // Each player's browser plays the song itself, so nobody hears a delayed Discord stream.
 window.NDOnline = (() => {
   'use strict';
-  const PREFIX = 'needledrop-';
+  const CFG = window.ND_CONFIG || {};
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const clean = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 24);
@@ -13,70 +13,114 @@ window.NDOnline = (() => {
   const decadeOf = y => Math.floor(y / 10) * 10;
   const dVar = y => `var(--d${Math.min(2020, Math.max(1950, decadeOf(y)))})`;
   const dLabel = d => (d >= 2000 ? d + 's' : String(d).slice(2) + 's');
+  const roomName = id => 'quiz-' + id;
+  const configured = () => !!(CFG.supabaseUrl && CFG.supabaseKey);
+
+  // The Supabase library is only loaded when someone hosts or joins.
+  let sbPromise = null;
+  function sb() {
+    if (!configured()) return Promise.reject(new Error('Online play is not set up (js/config.js).'));
+    sbPromise = sbPromise || new Promise((resolve, reject) => {
+      const done = () => (window.supabase && window.supabase.createClient
+        ? resolve(window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } }))
+        : reject(new Error('Could not load the online library.')));
+      if (window.supabase) return done();
+      const s = document.createElement('script');
+      s.src = 'js/vendor/supabase/supabase.js';
+      s.onload = done;
+      s.onerror = () => { sbPromise = null; reject(new Error('Could not load the online library. Check your connection.')); };
+      document.head.appendChild(s);
+    });
+    return sbPromise;
+  }
 
   // ---------------- host ----------------
-  let peer = null, h = null, lastSync = '', lastState = null, retries = 0;
-  const conns = new Map();   // peerId -> { conn, name, gid }
+  // Host → players: broadcast event "h" ({ t, ..., to? }). Players → host: event "g" ({ t, from }).
+  // Who is in the room comes from presence (key "host" or the player's id).
+  let ch = null, h = null, lastSync = '', lastState = null, hosting = false, syncTimer = null;
+  let roster = new Map();   // player id -> { gid, name, base }
 
-  function host(id, handlers) {
+  async function host(id, handlers) {
     h = handlers;
-    stop();
+    await stop();
+    const client = await sb();
     return new Promise((resolve, reject) => {
-      peer = new window.Peer(PREFIX + id, { debug: 0 });
-      peer.on('open', () => { retries = 0; resolve(id); });
-      peer.on('error', e => {
-        // After a reload the broker may still hold our old id for a few seconds: try again.
-        if (e.type === 'unavailable-id' && retries < 6) { retries++; stop(); setTimeout(() => host(id, handlers).then(resolve, reject), 2500); return; }
-        if (e.type === 'peer-unavailable' || e.type === 'network' || e.type === 'disconnected') return;
-        reject(e); h.onError && h.onError(e);
+      const c = ch = client.channel(roomName(id), { config: { broadcast: { self: false }, presence: { key: 'host' } } });
+      let settled = false;
+      c.on('presence', { event: 'sync' }, () => { if (c === ch) rebuild(); });
+      c.on('presence', { event: 'join' }, ({ key }) => {
+        if (c !== ch || key === 'host') return;
+        setTimeout(() => { if (c !== ch) return; rebuild(); if (lastState) post({ t: 'state', s: lastState }, key); h.onHello && h.onHello(key); }, 300);
       });
-      peer.on('disconnected', () => { try { peer && !peer.destroyed && peer.reconnect(); } catch { /* ignore */ } });
-      peer.on('connection', conn => {
-        conn.on('data', msg => {
-          if (!msg || typeof msg !== 'object') return;
-          if (msg.t === 'hello') {
-            const gid = String(msg.gid || conn.peer).slice(0, 20);
-            for (const [k, c] of conns) if (c.gid === gid && k !== conn.peer) { try { c.conn.close(); } catch { /* ignore */ } conns.delete(k); }
-            conns.set(conn.peer, { conn, name: uniqueName(clean(msg.name) || 'Player', conn.peer), gid });
-            h.onGuests();
-            if (lastState) conn.send({ t: 'state', s: lastState });
-            h.onHello && h.onHello(gid);
-          } else if (conns.has(conn.peer)) h.onMessage(conns.get(conn.peer), msg);
-        });
-        const gone = () => { if (conns.delete(conn.peer)) h.onGuests(); };
-        conn.on('close', gone);
-        conn.on('error', gone);
+      c.on('broadcast', { event: 'g' }, ({ payload }) => {
+        if (c !== ch || !payload || typeof payload !== 'object') return;
+        if (payload.t === 'hi') { rebuild(); if (lastState) post({ t: 'state', s: lastState }, payload.from); return; }
+        const p = roster.get(payload.from);
+        if (p) h.onMessage(p, payload);
+      });
+      c.subscribe(async status => {
+        if (c !== ch) return;
+        if (status === 'SUBSCRIBED') {
+          hosting = true;
+          await c.track({ role: 'host', name: h.hostName() });
+          if (!settled) { settled = true; resolve(id); }
+          h.onGuests();
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          hosting = false;
+          if (!settled) { settled = true; reject(new Error('Could not reach the online server (' + status + ')')); }
+          else h.onGuests();   // Supabase keeps retrying by itself
+        } else if (status === 'CLOSED') hosting = false;
       });
     });
   }
-  function uniqueName(name, self) {
-    const taken = new Set([...(h.hostName ? [h.hostName()] : []), ...[...conns].filter(([k]) => k !== self).map(([, c]) => c.name)].map(n => n.toLowerCase()));
-    let n = name, i = 2;
-    while (taken.has(n.toLowerCase())) n = `${name} ${i++}`;
-    return n;
+  function rebuild() {
+    if (!ch) return;
+    const st = ch.presenceState();
+    const next = new Map();
+    const taken = new Set([String(h.hostName()).toLowerCase()]);
+    for (const [key, metas] of Object.entries(st)) {
+      const m = metas[metas.length - 1] || {};
+      if (key === 'host' || m.role !== 'guest') continue;
+      const base = clean(m.name) || 'Player';
+      const prev = roster.get(key);
+      let n = prev && prev.base === base && !taken.has(prev.name.toLowerCase()) ? prev.name : base, i = 2;
+      while (taken.has(n.toLowerCase())) n = `${base} ${i++}`;
+      taken.add(n.toLowerCase());
+      next.set(key, { gid: key, name: n, base });
+    }
+    const changed = JSON.stringify([...next.values()]) !== JSON.stringify([...roster.values()]);
+    roster = next;
+    if (changed) h.onGuests();
   }
-  const guests = () => [...conns.values()].map(c => ({ name: c.name, gid: c.gid }));
-  function send(msg, toGid) {
-    for (const c of conns.values()) if (!toGid || c.gid === toGid) { try { c.conn.open && c.conn.send(msg); } catch { /* ignore */ } }
+  const guests = () => [...roster.values()].map(({ gid, name }) => ({ gid, name }));
+  function post(msg, toGid) {
+    if (!ch || !hosting) return;
+    ch.send({ type: 'broadcast', event: 'h', payload: toGid ? { ...msg, to: toGid } : msg }).catch(() => {});
   }
+  const send = (msg, toGid) => post(msg, toGid);
+  // Called after every redraw on the host: only real changes go out, a few at most per second.
   function sync(state) {
-    const j = JSON.stringify(state);
-    if (j === lastSync) return;
-    lastSync = j; lastState = state;
-    send({ t: 'state', s: state });
+    lastState = state;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => {
+      const j = JSON.stringify(lastState);
+      if (j === lastSync) return;
+      lastSync = j;
+      post({ t: 'state', s: lastState });
+    }, 80);
   }
-  function stop() {
-    for (const c of conns.values()) { try { c.conn.close(); } catch { /* ignore */ } }
-    conns.clear();
-    if (peer) { try { peer.destroy(); } catch { /* ignore */ } }
-    peer = null; lastSync = '';
+  async function stop() {
+    clearTimeout(syncTimer);
+    const c = ch; ch = null; hosting = false; roster = new Map(); lastSync = '';
+    if (c) { try { (await sb()).removeChannel(c); } catch { /* ignore */ } }
   }
-  const isHosting = () => !!(peer && !peer.destroyed && peer.open);
+  const isHosting = () => hosting;
 
   // ---------------- guest ----------------
-  const g = { status: 'name', name: localStorage.getItem('nd_guest_name') || '', s: null, buzzSent: 0, playing: false, needTap: false, conn: null, timer: null };
-  const gid = localStorage.getItem('nd_guest_id') || (() => { const x = rid(); localStorage.setItem('nd_guest_id', x); return x; })();
-  let gpeer = null, audio = null;
+  const g = { status: 'name', name: localStorage.getItem('nd_guest_name') || '', s: null, buzzSent: 0, playing: false, needTap: false, timer: null, hostHere: undefined };
+  // One id per tab, kept across reloads, so a reload puts you back in as the same player.
+  const gid = sessionStorage.getItem('nd_guest_id') || (() => { const x = rid(); sessionStorage.setItem('nd_guest_id', x); return x; })();
+  let gch = null, audio = null;
 
   function startGuest() {
     audio = $('#audio');
@@ -95,28 +139,37 @@ window.NDOnline = (() => {
     if (g.name) connect(); else renderGuest();
   }
 
-  function connect() {
+  async function connect() {
     clearTimeout(g.timer);
     g.status = g.s ? 'reconnecting' : 'connecting'; renderGuest();
-    if (!gpeer || gpeer.destroyed) {
-      gpeer = new window.Peer({ debug: 0 });
-      gpeer.on('open', openConn);
-      gpeer.on('error', e => { if (e.type === 'peer-unavailable') lost('The host is not online right now. Trying again…'); else lost('Connection problem (' + e.type + '). Trying again…'); });
-      gpeer.on('disconnected', () => { try { gpeer.reconnect(); } catch { /* ignore */ } });
-    } else if (gpeer.open) openConn();
+    let client;
+    try { client = await sb(); } catch (e) { return lost(e.message); }
+    await leave(client);
+    const c = gch = client.channel(roomName(joinId()), { config: { broadcast: { self: false }, presence: { key: gid } } });
+    c.on('broadcast', { event: 'h' }, ({ payload }) => { if (c === gch && payload && (!payload.to || payload.to === gid)) onHostMsg(payload); });
+    c.on('presence', { event: 'sync' }, () => {
+      if (c !== gch) return;
+      const here = !!c.presenceState().host;
+      if (here !== g.hostHere) { g.hostHere = here; renderGuest(); }
+    });
+    c.subscribe(async status => {
+      if (c !== gch) return;
+      if (status === 'SUBSCRIBED') {
+        await c.track({ role: 'guest', name: g.name });
+        g.status = 'in'; renderGuest();
+        c.send({ type: 'broadcast', event: 'g', payload: { from: gid, t: 'hi' } }).catch(() => {});
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') lost('Connection problem. Trying again…');
+    });
   }
-  function openConn() {
-    try { g.conn && g.conn.close(); } catch { /* ignore */ }
-    const c = g.conn = gpeer.connect(PREFIX + joinId(), { reliable: true });
-    c.on('open', () => { c.send({ t: 'hello', name: g.name, gid }); g.status = 'in'; renderGuest(); });
-    c.on('data', onHostMsg);
-    c.on('close', () => { if (g.conn === c) lost('Lost the connection to the host. Reconnecting…'); });
-    c.on('error', () => { if (g.conn === c) lost('Lost the connection to the host. Reconnecting…'); });
+  async function leave(client) {
+    const c = gch; gch = null;
+    if (c) { try { (client || await sb()).removeChannel(c); } catch { /* ignore */ } }
   }
   function lost(msg) {
     g.status = 'lost'; g.err = msg; renderGuest();
     clearTimeout(g.timer); g.timer = setTimeout(connect, 3000);
   }
+  const toHost = payload => { if (gch && g.status === 'in') gch.send({ type: 'broadcast', event: 'g', payload: { ...payload, from: gid } }).catch(() => {}); };
 
   let curRound = -1;
   function onHostMsg(m) {
@@ -128,7 +181,7 @@ window.NDOnline = (() => {
       renderGuest();
     } else if (m.t === 'play') {
       curRound = m.n;
-      audio.src = m.url; audio.currentTime = 0;
+      audio.src = m.url; audio.currentTime = +m.pos || 0;   // someone rejoining mid-song jumps to where the others are
       audio.play().catch(err => { if (err && err.name === 'NotAllowedError') { g.needTap = true; renderGuest(); } });
     } else if (m.t === 'pause') audio.pause();
     else if (m.t === 'resume') { if (audio.src && m.n === curRound) audio.play().catch(() => { g.needTap = true; renderGuest(); }); }
@@ -141,9 +194,9 @@ window.NDOnline = (() => {
   }
   const myName = () => (g.s && g.s.you && g.s.you[gid]) || g.name;
   function buzz() {
-    if (!canBuzz() || !g.conn || !g.conn.open) return;
+    if (!canBuzz() || !gch || g.status !== 'in') return;
     g.buzzSent = Date.now();
-    g.conn.send({ t: 'buzz', n: g.s.roundNo });
+    toHost({ t: 'buzz', n: g.s.roundNo });
     audio.pause();
     renderGuest();
   }
@@ -159,7 +212,7 @@ window.NDOnline = (() => {
       g.name = n; localStorage.setItem('nd_guest_name', n);
       audio.play().catch(() => {});   // counts as the click that lets this page play sound later
       connect();
-    } else if (a === 'rename') { g.status = 'name'; try { g.conn && g.conn.close(); } catch { /* ignore */ } g.conn = null; clearTimeout(g.timer); renderGuest(); }
+    } else if (a === 'rename') { g.status = 'name'; clearTimeout(g.timer); leave(); renderGuest(); }
     else if (a === 'buzz') buzz();
     else if (a === 'tap') { audio.play().catch(() => {}); }
     else if (a === 'theme') {
@@ -187,7 +240,9 @@ window.NDOnline = (() => {
     }
     const s = g.s;
     let body;
-    if (g.status !== 'in' || !s) {
+    if (g.status === 'in' && g.hostHere === false && !(s && s.over)) {
+      body = `<section class="card join-card"><h1>Hi ${esc(g.name)}!</h1><div class="stage-status">The host isn't online right now. You'll join as soon as they are.</div></section>`;
+    } else if (g.status !== 'in' || !s) {
       body = `<section class="card join-card"><div class="stage-status">${esc(g.status === 'lost' ? g.err : 'Connecting to the host…')}</div></section>`;
     } else if (s.phase !== 'game') {
       body = `<section class="card join-card">
@@ -247,5 +302,5 @@ window.NDOnline = (() => {
       <p class="muted small">Waiting for the host…</p></div></div>`;
   }
 
-  return { host, stop, send, sync, guests, isHosting, inviteUrl, rid, joinId, isGuest: () => !!joinId(), startGuest, gidLabel: () => gid };
+  return { host, stop, send, sync, guests, isHosting, configured, inviteUrl, rid, joinId, isGuest: () => !!joinId(), startGuest };
 })();

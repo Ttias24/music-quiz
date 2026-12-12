@@ -376,3 +376,7 @@ details.help li { margin: 4px 0; }
 .join-card .glist { text-align: left; }
 .glog { list-style: none; padding: 0; margin: 12px 0 0; font-size: var(--fs-sm); color: var(--muted); text-align: left; }
 .glog li { padding: 3px 0; border-top: 1px solid var(--line); }
+
+/* Genre decks */
+.genres { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0 14px; margin: 6px 0 4px; padding: 8px 0 2px; border-top: 1px solid var(--line); }
+.genres > .muted { grid-column: 1 / -1; text-transform: uppercase; letter-spacing: .05em; }

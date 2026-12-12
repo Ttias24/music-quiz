@@ -21,8 +21,9 @@ index.html          The quiz (setup + game)
 play.html           Hidden phone player that the QR code opens (preview mode)
 css/                Styles (fonts.css = self-hosted Barlow)
 js/app.js           Game logic and screens
-js/songs.js         Built-in deck, ~990 international hits: [year, artist, title] – edit freely
+js/songs.js         Built-in deck, ~1000 international hits (2020s lean on radio hits, not TikTok): [year, artist, title] – edit freely
 js/songs-se.js      Built-in Swedish deck ("Svenska hits" in setup), ~150 songs
+js/songs-genres.js  Genre decks: Hard rock, Alt rock, Metal, Punk rock (tick them in setup → Songs)
 js/trivia.js        Bonus questions after the reveal, keyed by "Artist|Title" – add your own
 js/preview.js       30-second previews from Apple Music / Deezer (no login)
 js/spotify.js       Spotify login (PKCE), search, playback, playlists
@@ -30,7 +31,7 @@ js/years.js         Finds each song's first-release year (MusicBrainz + Spotify)
 js/config.js        Optional: your Spotify Client ID
 js/online.js        Online play: host lobby, invite links, player screen, buzzing
 js/vendor/qrcode.js QR code generator (MIT, Kazuhiko Arase)
-js/vendor/peerjs.min.js  PeerJS 1.5.5 (MIT), browser-to-browser connections for online play
+js/vendor/supabase/ supabase-js 2.49.4 (MIT), loaded only for online play
 fonts/              Barlow + Barlow Condensed (SIL Open Font License)
 ```
 
@@ -53,8 +54,9 @@ In setup → Players, press **Online**. You become the host: type your name and 
 They open it, type a name and they're in. Each player's browser plays the song itself (30-second previews), so
 nobody hears a delayed stream. Whoever knows the song presses **Space** (or taps BUZZ): the song stops for everyone
 and their name pops up. Wrong? The host presses "Wrong, keep playing" and that player is locked out for the round.
-Reveal, scoring and next song stay with the host. The browsers connect directly (WebRTC via
-[PeerJS](https://peerjs.com), MIT); PeerJS's free public broker is only used to introduce them.
+Reveal, scoring and next song stay with the host. Messages go through a temporary
+[Supabase](https://supabase.com) Realtime channel (free plan); nothing is stored, and the room is gone when everyone
+leaves. The project's address and publishable key are in `js/config.js`.
 
 ## Where the music plays
 

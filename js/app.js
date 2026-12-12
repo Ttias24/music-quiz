@@ -24,7 +24,8 @@
   const rand = n => Math.floor(Math.random() * n);
   const SONGS = (window.ND_SONGS || []).map(([year, artist, title]) => ({ year, artist, title }));
   const SONGS_SE = (window.ND_SONGS_SE || []).map(([year, artist, title]) => ({ year, artist, title, se: true }));
-  const builtIn = () => [...(S.useBuiltIn ? SONGS : []), ...(S.useSwedish ? SONGS_SE : [])];
+  const GENRES = (window.ND_GENRES || []).map(g => ({ ...g, songs: g.songs.map(([year, artist, title]) => ({ year, artist, title, genre: g.id })) }));
+  const builtIn = () => [...(S.useBuiltIn ? SONGS : []), ...(S.useSwedish ? SONGS_SE : []), ...GENRES.filter(g => (S.genres || {})[g.id]).flatMap(g => g.songs)];
   const yearSpan = list => list.length ? `${Math.min(...list.map(s => s.year))}–${Math.max(...list.map(s => s.year))}` : '';
   const ITUNES = 'https://audio-ssl.itunes.apple.com/itunes-assets/';
 
@@ -44,6 +45,7 @@
     requestSongs: 3,          // request: how many songs come from the chosen decade
     useBuiltIn: true,
     useSwedish: false,        // the built-in Swedish hits
+    genres: {},               // built-in genre decks that are ticked, e.g. { metal: true }
     customText: '',
     lists: [],                // saved Spotify playlists: { id, name, songs, on }
     usePast: false,           // false = never draw past songs again
@@ -237,7 +239,7 @@
     return [{ name: (S.onlineName || '').trim() || 'Host', gid: 'host' }, ...NDOnline.guests()];
   }
   async function goOnline() {
-    if (!window.Peer) return flash('Online play could not load. Check your connection and reload.', 'bad');
+    if (!NDOnline.configured()) { ui.onlineStatus = 'error'; ui.onlineErr = 'not set up in js/config.js'; render(); return; }
     if (!S.onlineId) S.onlineId = NDOnline.rid();
     S.online = true; saveS();
     ui.onlineStatus = 'starting'; render();
@@ -249,7 +251,8 @@
         onHello: gid => {   // someone (re)joined mid-song: start the song for them too
           const lp = ui.lastPlay;
           if (lp && G && G.round && G.round.status !== 'idle' && lp.n === G.roundNo) {
-            NDOnline.send({ t: 'play', url: lp.url, n: lp.n }, gid);
+            const pos = media && media.kind === 'preview' ? audio.currentTime : Math.max(0, (Date.now() - lp.at) / 1000);
+            NDOnline.send({ t: 'play', url: lp.url, n: lp.n, pos: Math.min(29, pos) }, gid);
             if (!ui.playing) setTimeout(() => NDOnline.send({ t: 'pause' }, gid), 300);
           }
         },
@@ -290,7 +293,7 @@
     let url = media && media.kind === 'preview' ? media.url : null;
     if (!url) { try { const pv = await Preview.find(song); url = pv && pv.url; if (pv && media && !media.art) media.art = pv.art; } catch { /* ignore */ } }
     if (G.roundNo !== n) return;
-    if (url) { ui.lastPlay = { url, n }; NDOnline.send({ t: 'play', url, n }); }
+    if (url) { ui.lastPlay = { url, n, at: Date.now() }; NDOnline.send({ t: 'play', url, n }); }
     else flash('No preview found for the online players. Skip this one.', 'bad');
   }
   function onlineState() {
@@ -1116,6 +1119,7 @@
           <p class="note" style="margin-top:-6px">Tick the lists to draw from this game. Mix as many as you like. ${deckNote()}</p>
           <label class="check"><input type="checkbox" data-field="useBuiltIn" ${S.useBuiltIn ? 'checked' : ''}><span><b>Built-in hits</b> <span class="muted small">${SONGS.length} songs · ${yearSpan(SONGS)}</span></span></label>
           <label class="check"><input type="checkbox" data-field="useSwedish" ${S.useSwedish ? 'checked' : ''}><span><b>Svenska hits</b> <span class="muted small">${SONGS_SE.length} songs · ${yearSpan(SONGS_SE)}</span></span></label>
+          ${GENRES.length ? `<div class="genres"><span class="muted small">Genres</span>${GENRES.map(g => `<label class="check"><input type="checkbox" data-field="genre" data-id="${esc(g.id)}" ${(S.genres || {})[g.id] ? 'checked' : ''}><span><b>${esc(g.name)}</b> <span class="muted small">${g.songs.length} songs · ${yearSpan(g.songs)}</span></span></label>`).join('')}</div>` : ''}
           <div class="listrow">
             <label class="check"><input type="checkbox" data-field="usePast" ${S.usePast ? 'checked' : ''}><span><b>Past songs</b> <span class="muted small">${loadPast().length} already played · ${S.usePast ? 'can come up again' : 'skipped'}</span></span></label>
             <button class="btn tiny ghost" data-act="pastView" ${loadPast().length ? '' : 'disabled'}>View</button></div>
@@ -1605,6 +1609,7 @@
       return;
     }
     if (f === 'listOn') { const l = S.lists.find(x => x.id === t.dataset.id); if (l) l.on = t.checked; }
+    else if (f === 'genre') { S.genres = { ...(S.genres || {}), [t.dataset.id]: t.checked }; }
     else if (f === 'deviceId') { S.deviceId = t.value; S.deviceName = ((ui.devices || []).find(d => d.id === t.value) || {}).name || ''; }
     else if (t.type === 'checkbox') S[f] = t.checked;
     else if (f === 'customText') S.customText = t.value;
