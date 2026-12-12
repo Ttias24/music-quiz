@@ -5,11 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <!--
       Content Security Policy: scripts only from this site, the two preview search services (JSONP)
-      and Spotify's player; data only to Spotify and MusicBrainz (release years). Inline styles are needed for player/decade colours.
+      and Spotify's player; data only to Spotify and MusicBrainz (release years); online play uses the PeerJS broker (0.peerjs.com) to connect browsers. Inline styles are needed for player/decade colours.
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' https://itunes.apple.com https://api.deezer.com https://sdk.scdn.co; connect-src 'self' https://api.spotify.com https://accounts.spotify.com https://musicbrainz.org; media-src 'self' https://*.itunes.apple.com https://*.dzcdn.net; img-src 'self' data: https://i.scdn.co https://*.mzstatic.com https://*.dzcdn.net; frame-src https://sdk.scdn.co; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
+      content="default-src 'self'; script-src 'self' https://itunes.apple.com https://api.deezer.com https://sdk.scdn.co; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com https://api.spotify.com https://accounts.spotify.com https://musicbrainz.org; media-src 'self' https://*.itunes.apple.com https://*.dzcdn.net; img-src 'self' data: https://i.scdn.co https://*.mzstatic.com https://*.dzcdn.net; frame-src https://sdk.scdn.co; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
     />
     <meta name="referrer" content="no-referrer" />
     <title>Needle Drop – music quiz</title>
@@ -30,6 +30,7 @@
     <canvas id="confetti" hidden></canvas>
     <audio id="audio" preload="auto"></audio>
     <script src="js/vendor/qrcode.js"></script>
+    <script src="js/vendor/peerjs.min.js"></script>
     <script src="js/config.js"></script>
     <script src="js/songs.js"></script>
     <script src="js/songs-se.js"></script>
@@ -37,6 +38,7 @@
     <script src="js/preview.js"></script>
     <script src="js/spotify.js"></script>
     <script src="js/years.js"></script>
+    <script src="js/online.js"></script>
     <script src="js/app.js"></script>
   </body>
 </html>

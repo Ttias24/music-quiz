@@ -358,3 +358,21 @@ details.help li { margin: 4px 0; }
 .songlist { padding-left: 26px; max-height: 40vh; overflow: auto; }
 .songlist li { margin: 4px 0; font-size: var(--fs-sm); }
 .songlist .who-got { float: right; color: var(--good); font-weight: 600; }
+
+/* Online play */
+.seg { display: flex; gap: 6px; margin-bottom: 12px; }
+.seg .btn { flex: 1; }
+.glist { list-style: none; padding: 0; margin: 4px 0 10px; }
+.glist li { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.note.bad { color: var(--bad, #ff6b6b); }
+.buzzbanner { margin: 6px auto 10px; padding: 10px 14px; border-left: 5px solid var(--c); background: color-mix(in srgb, var(--c) 18%, var(--surface-2)); font-size: 1.15rem; display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; animation: pop .4s ease-out; }
+.buzz { display: block; width: min(320px, 100%); margin: 10px auto; padding: 22px 10px; font: inherit; font-family: var(--font-cond); font-size: 2.4rem; font-weight: 800; letter-spacing: .06em;
+  background: var(--accent); color: #111; border: 0; border-radius: 999px; cursor: pointer; box-shadow: 0 6px 0 color-mix(in srgb, var(--accent) 55%, #000); }
+.buzz small { display: block; font-family: inherit; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; opacity: .75; }
+.buzz:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 2px 0 color-mix(in srgb, var(--accent) 55%, #000); }
+.buzz:disabled { background: var(--surface-3); color: var(--muted); box-shadow: none; cursor: default; }
+.join-card { max-width: 480px; margin: 24px auto; text-align: center; }
+.join-card .field { text-align: left; margin: 14px 0; }
+.join-card .glist { text-align: left; }
+.glog { list-style: none; padding: 0; margin: 12px 0 0; font-size: var(--fs-sm); color: var(--muted); text-align: left; }
+.glog li { padding: 3px 0; border-top: 1px solid var(--line); }

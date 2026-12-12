@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+  if (window.NDOnline && NDOnline.isGuest()) { NDOnline.startGuest(); return; }
 
   // ---------- helpers ----------
   const $ = (s, r = document) => r.querySelector(s);
@@ -55,6 +56,9 @@
     yearRule: 'exact',        // points modes: 'exact' or 'one' (a year off still counts)
     bonusQ: true,             // bonus questions after the reveal, when we have one for the song
     volume: 70,
+    online: false,            // host an online game (players join with an invite link)
+    onlineName: '',           // the host's own name online
+    onlineId: '',             // keeps the invite link the same between visits
   };
   const S = Object.assign({}, DEFAULTS, load('nd_settings', {}));
   if (S.imported && S.imported.length) { S.lists = [...(S.lists || []), { id: 'imported', name: 'Imported songs', songs: S.imported, on: true }]; }
@@ -188,7 +192,9 @@
   // ---------- game ----------
   function startGame(samePlayers) {
     finalizeGame();
-    const names = samePlayers ? G.players.map(p => p.name) : S.players.map(n => n.trim()).filter(Boolean);
+    const roster = isOnline() ? onlineRoster() : null;
+    const names = roster ? roster.map(x => x.name) : samePlayers ? G.players.map(p => p.name) : S.players.map(n => n.trim()).filter(Boolean);
+    if (roster && roster.length < 2 && !confirm('Nobody has joined yet. Start anyway?')) return;
     if (!names.length) return flash('Add at least one player.', 'bad');
     if (!S.decades.length) return flash('Pick at least one decade.', 'bad');
     const counts = deckCounts();
@@ -207,7 +213,7 @@
     if (S.source === 'spotify' && !SpotifyApi.isConnected()) return flash('Connect Spotify first, or switch to Quick previews.', 'bad');
     stopPlayback();
     G = {
-      players: names.map((name, i) => ({ id: 'p' + i, name, color: COLORS[i % COLORS.length], cards: {}, tokens: 0, points: 0, won: [] })),
+      players: names.map((name, i) => ({ id: 'p' + i, name, color: COLORS[i % COLORS.length], cards: {}, tokens: 0, points: 0, won: [], gid: roster ? roster[i].gid : undefined })),
       mode: MODES[S.mode] ? S.mode : 'cards',
       need: +S.need || 1,
       answerRule: S.answerRule === 'both' ? 'both' : 'either',
@@ -223,6 +229,95 @@
     };
     undoStack = []; media = null; ui.screen = 'game'; ui.modal = null;
     saveG(); render(); window.scrollTo(0, 0);
+  }
+
+  // ---------- online (host side) ----------
+  const isOnline = () => !!S.online;
+  function onlineRoster() {
+    return [{ name: (S.onlineName || '').trim() || 'Host', gid: 'host' }, ...NDOnline.guests()];
+  }
+  async function goOnline() {
+    if (!window.Peer) return flash('Online play could not load. Check your connection and reload.', 'bad');
+    if (!S.onlineId) S.onlineId = NDOnline.rid();
+    S.online = true; saveS();
+    ui.onlineStatus = 'starting'; render();
+    try {
+      await NDOnline.host(S.onlineId, {
+        hostName: () => (S.onlineName || '').trim() || 'Host',
+        onGuests: () => { render(); },
+        onMessage: (c, m) => { if (m.t === 'buzz') onlineBuzz(c.gid, c.name, m.n); },
+        onHello: gid => {   // someone (re)joined mid-song: start the song for them too
+          const lp = ui.lastPlay;
+          if (lp && G && G.round && G.round.status !== 'idle' && lp.n === G.roundNo) {
+            NDOnline.send({ t: 'play', url: lp.url, n: lp.n }, gid);
+            if (!ui.playing) setTimeout(() => NDOnline.send({ t: 'pause' }, gid), 300);
+          }
+        },
+        onError: e => { ui.onlineStatus = 'error'; ui.onlineErr = e.type || e.message; render(); },
+      });
+      ui.onlineStatus = 'on';
+    } catch (e) {
+      ui.onlineStatus = 'error'; ui.onlineErr = (e && (e.type || e.message)) || 'unknown';
+    }
+    render();
+  }
+  function stopOnline() {
+    NDOnline.stop(); S.online = false; saveS(); ui.onlineStatus = null; render();
+  }
+  function onlinePlayer(gid, name) {
+    return G && (G.players.find(p => p.gid === gid) || G.players.find(p => p.name === name));
+  }
+  function onlineBuzz(gid, name, n) {
+    const r = G && G.round;
+    if (!r || r.status !== 'playing' || (G.mode || 'cards') !== 'cards' || r.buzz || (n && n !== G.roundNo)) return;
+    const p = onlinePlayer(gid, name);
+    if (!p || (r.locked || []).includes(p.name)) return;
+    r.buzz = { pid: p.id, name: p.name, color: p.color };
+    log(`${p.name} buzzed`);
+    saveG(); pausePlayback();
+  }
+  function buzzWrong() {
+    const r = G && G.round;
+    if (!r || !r.buzz) return;
+    r.locked = [...(r.locked || []), r.buzz.name];
+    log(`${r.buzz.name} was wrong, the song goes on`);
+    r.buzz = null; saveG(); resumePlayback();
+  }
+  // Each player's browser plays the 30-second preview itself, even when the host plays Spotify.
+  async function onlinePlay() {
+    if (!isOnline() || !G || !G.round || !G.round.song) return;
+    const n = G.roundNo, song = G.round.song;
+    let url = media && media.kind === 'preview' ? media.url : null;
+    if (!url) { try { const pv = await Preview.find(song); url = pv && pv.url; if (pv && media && !media.art) media.art = pv.art; } catch { /* ignore */ } }
+    if (G.roundNo !== n) return;
+    if (url) { ui.lastPlay = { url, n }; NDOnline.send({ t: 'play', url, n }); }
+    else flash('No preview found for the online players. Skip this one.', 'bad');
+  }
+  function onlineState() {
+    const host = (S.onlineName || '').trim() || 'Host';
+    const you = Object.fromEntries(NDOnline.guests().map(x => [x.gid, x.name]));
+    if (!G || ui.screen !== 'game') return { phase: 'lobby', host, lobby: onlineRoster().map(x => x.name), you };
+    const r = G.round, st = r ? r.status : 'idle', pts = isPoints();
+    const players = G.players.map(p => ({
+      name: p.name, color: p.color,
+      score: pts ? (p.points || 0) : nDone(p), of: G.decades.length, tokens: p.tokens || 0,
+      cards: !pts && needN() > 1 ? `${nCards(p)} cards` : '',
+      years: (p.won || []).map(w => w.year).sort((a, b) => a - b),
+    }));
+    let over = null;
+    if (G.over) {
+      const sn = snapshot(), w = G.over.id ? player(G.over.id) : null;
+      over = { winner: w ? w.name : null, color: w ? w.color : null, rows: rankSnap(sn).map(x => ({ name: x.name, color: x.color, score: pts ? x.points : x.done, unit: pts ? 'points' : 'decades' })) };
+    }
+    return {
+      phase: 'game', host, you, mode: G.mode || 'cards', modeLabel: MODES[G.mode || 'cards'], roundNo: G.roundNo, total: pts ? G.pointSongs : 0, status: st,
+      buzz: r && r.buzz ? { name: r.buzz.name, color: r.buzz.color } : null, locked: (r && r.locked) || [],
+      song: st === 'revealed' ? { year: r.song.year, artist: r.song.artist, title: r.song.title, art: media && media.key === keyOf(r.song) ? media.art || null : null } : null,
+      pick: st === 'playing' && r.pick ? { d: r.pick.d, by: (player(r.pick.by) || {}).name } : null,
+      turn: G.mode === 'turns' && !G.over ? turnPlayer().name : null,
+      bonus: st === 'revealed' && r.q ? { q: r.q.q[0], a: r.q.open ? r.q.q[1] : null } : null,
+      log: G.log.slice(0, 4).map(l => l.text), players, over,
+    };
   }
 
   function log(text) { G.log.unshift({ n: G.roundNo, text }); G.log = G.log.slice(0, 60); }
@@ -290,6 +385,7 @@
             if (req.left <= 0) G.queue.shift();
           }
           saveG(); ui.busy = false; render();
+          onlinePlay();
           await startPlayback();
           return;
         }
@@ -688,12 +784,14 @@
 
   async function pausePlayback() {
     clearTimeout(stopTimer);
+    if (isOnline()) NDOnline.send({ t: 'pause' });
     ui.playing = false;
     if (media && media.kind === 'preview') audio.pause();
     else if (media && media.started) await SpotifyApi.pause(media.dev).catch(() => {});
     render();
   }
   async function resumePlayback() {
+    if (isOnline() && G) NDOnline.send({ t: 'resume', n: G.roundNo });
     if (!media || (media.kind === 'spotify' && !media.started)) return startPlayback();
     try {
       if (media.kind === 'preview') { if (!audio.src) return startPlayback(); await audio.play(); }
@@ -716,6 +814,7 @@
 
   async function stopPlayback() {
     clearTimeout(stopTimer);
+    if (isOnline()) NDOnline.send({ t: 'stop' });
     const was = ui.playing; ui.playing = false;
     audio.pause();
     if (was && media && media.kind === 'spotify' && media.started) await SpotifyApi.pause(media.dev).catch(() => {});
@@ -929,6 +1028,21 @@
     </div></div>`;
   }
 
+  function onlineSetupHTML() {
+    const st = ui.onlineStatus;
+    const link = NDOnline.inviteUrl(S.onlineId);
+    const roster = onlineRoster();
+    return `<label class="field"><span>Your name (you're the host)</span><input data-field="onlineName" value="${esc(S.onlineName)}" maxlength="24" placeholder="Host" autocomplete="off"></label>
+      ${st === 'on' ? `<div class="field"><span>Invite link: send it to your friends</span>
+          <div class="row"><input readonly value="${esc(link)}"><button class="btn primary" data-act="copyInvite">Copy</button></div></div>
+        <div class="field"><span>In the game (${roster.length})</span></div>
+        <ul class="glist">${roster.map((x, i) => `<li><span class="dot" style="--c:${COLORS[i % COLORS.length]}"></span>${esc(x.name)}${x.gid === 'host' ? ' <span class="muted small">host</span>' : ''}</li>`).join('')}</ul>
+        <p class="note">Each player hears the song in their own browser (30-second previews), so there's no stream delay. Whoever knows it presses <b>Space</b> to buzz: the song stops for everyone and their name pops up. Reveal and next song stay with you.</p>`
+      : st === 'error' ? `<p class="note bad">Could not start online play (${esc(ui.onlineErr || '')}). <button class="btn tiny" data-act="goOnline">Try again</button></p>`
+      : '<p class="note">Starting online play…</p>'}
+      <button class="btn tiny ghost danger" data-act="stopOnline">Stop hosting</button>`;
+  }
+
   function setupHTML() {
     const counts = deckCounts();
     const total = fullDeck().length;
@@ -992,8 +1106,11 @@
         <p>${S.mode === 'cards' ? 'A song plays, nobody sees what it is. First to name it and its decade claims the card. Fill a card for every decade to win.' : 'A song plays, nobody sees what it is. Everyone writes down artist, title and year. One point for each one you get right.'}</p></div>
       <div class="setup-grid">
         <section class="card"><h2><span class="step">1</span>Players</h2>
-          ${players}
-          <button class="btn ghost" data-act="addPlayer" ${S.players.length >= 10 ? 'disabled' : ''}>+ Add player</button>
+          <div class="seg" role="group" aria-label="Where are the players?">
+            <button class="btn ${S.online ? 'ghost' : 'primary'}" data-act="setLocal" aria-pressed="${!S.online}">In the room</button>
+            <button class="btn ${S.online ? 'primary' : 'ghost'}" data-act="goOnline" aria-pressed="${!!S.online}" ${S.online ? 'disabled' : ''}>Online</button></div>
+          ${S.online ? onlineSetupHTML() : `${players}
+          <button class="btn ghost" data-act="addPlayer" ${S.players.length >= 10 ? 'disabled' : ''}>+ Add player</button>`}
         </section>
         <section class="card"><h2><span class="step">2</span>Songs <span class="pill">${total} in the deck</span></h2>
           <p class="note" style="margin-top:-6px">Tick the lists to draw from this game. Mix as many as you like. ${deckNote()}</p>
@@ -1149,7 +1266,7 @@
       status = 'Finding a song…';
       main = `<button class="btn primary big" disabled>Shuffling…</button>`;
     } else if (st === 'playing') {
-      status = qrMode() ? 'Scan the code to play the song' : ui.playing ? 'Now playing… who knows it?' : 'Paused';
+      status = qrMode() ? 'Scan the code to play the song' : ui.playing ? (isOnline() && !isPoints() ? 'Now playing… press Space to buzz' : 'Now playing… who knows it?') : 'Paused';
       const canCtl = !qrMode();
       controls = `${canCtl ? `<button class="btn" data-act="togglePlay">${ui.playing ? '❚❚ Pause' : '▶ Play'}</button>
           <button class="btn" data-act="replay">⟲ Replay</button>` : ''}
@@ -1193,6 +1310,9 @@
     }
     return `<section class="stage card">${deck}
       <div class="stage-status">${status}</div>
+      ${G.round && G.round.buzz ? `<div class="buzzbanner" style="--c:${G.round.buzz.color}">🔔 <b>${esc(G.round.buzz.name)}</b> buzzed first!
+        ${G.round.status === 'playing' ? '<button class="btn tiny" data-act="buzzWrong" title="Wrong answer: the song goes on and that player is locked out this round">✗ Wrong, keep playing</button>' : ''}</div>` : ''}
+      ${G.round && G.round.status === 'playing' && (G.round.locked || []).length ? `<div class="queue-note">Locked out this round: ${G.round.locked.map(esc).join(', ')}</div>` : ''}
       ${(G.queue || []).length ? `<div class="queue-note">Coming up: ${G.queue.map(q => `<span class="dbadge" style="--c:${dVar(q.d)}">${dLabel(q.d)} ×${q.left}</span> ${esc((player(q.by) || {}).name || '')}`).join(', ')}</div>` : ''}
       ${controls ? `<div class="controls">${controls}</div>` : ''}
       ${qr}
@@ -1347,6 +1467,7 @@
     const app = $('#app');
     deckMemo = {};
     try { renderInner(app); } finally { deckMemo = null; }
+    if (isOnline() && NDOnline.isHosting()) NDOnline.sync(onlineState());
   }
   function renderInner(app) {
     app.innerHTML = (ui.screen === 'setup' || !G ? setupHTML() : gameHTML())
@@ -1431,9 +1552,14 @@
       }
       case 'reveal': reveal(); break;
       case 'togglePlay': ui.playing ? await pausePlayback() : await resumePlayback(); break;
-      case 'replay': await startPlayback(); break;
+      case 'replay': onlinePlay(); await startPlayback(); break;
       case 'toggleQR': ui.showQR = !ui.showQR; render(); break;
       case 'award': award(pid || null, !!el.dataset.half); break;
+      case 'goOnline': if (!(S.onlineName || '').trim()) { S.onlineName = (S.players[0] || '').trim(); } saveS(); await goOnline(); break;
+      case 'stopOnline': if (confirm('Stop hosting? Players who joined will be disconnected.')) stopOnline(); break;
+      case 'copyInvite': navigator.clipboard.writeText(NDOnline.inviteUrl(S.onlineId)).then(() => flash('Invite link copied!', 'ok')); break;
+      case 'buzzWrong': buzzWrong(); break;
+      case 'setLocal': if (S.online) { if (confirm('Switch to local play? Players who joined will be disconnected.')) stopOnline(); } break;
       case 'pt': togglePt(pid, el.dataset.k); break;
       case 'savePts': savePoints(); break;
       case 'pickDecade': await newSong(+el.dataset.d); break;
@@ -1454,6 +1580,7 @@
     if (!f) return;
     const t = e.target;
     if (f === 'player') { S.players[+t.dataset.i] = t.value; saveS(); return; }
+    if (f === 'onlineName') { S.onlineName = t.value; saveS(); clearTimeout(window.__on); window.__on = setTimeout(() => NDOnline.isHosting() && NDOnline.sync(onlineState()), 500); return; }
     if (f === 'volume') {
       S.volume = +t.value; applyVolume(true);
       const ic = t.previousElementSibling; if (ic) ic.textContent = S.volume ? '🔊' : '🔇';
@@ -1469,7 +1596,7 @@
   });
   document.addEventListener('change', e => {
     const f = e.target.dataset && e.target.dataset.field;
-    if (!f || f === 'player' || f === 'revQ' || f === 'volume') return;
+    if (!f || f === 'player' || f === 'revQ' || f === 'volume' || f === 'onlineName') return;
     const t = e.target;
     if (f === 'revYear') {
       const l = S.lists.find(x => x.id === ui.modal.id); const x = l && l.songs[+t.dataset.i];
@@ -1501,6 +1628,7 @@
       if (st === 'idle' || (st === 'revealed' && G.round.winner !== undefined)) newSong();
       else if (st === 'playing') reveal();
     } else if (e.key === ' ') {
+      if (isOnline() && st === 'playing' && (G.mode || 'cards') === 'cards' && !G.round.buzz) { e.preventDefault(); onlineBuzz('host', (S.onlineName || '').trim() || 'Host'); return; }
       if (st === 'playing' || st === 'revealed') { e.preventDefault(); ui.playing ? pausePlayback() : resumePlayback(); }
     } else if (e.key.toLowerCase() === 'u') undo();
   });
@@ -1530,6 +1658,7 @@
   (async () => {
     if (G && G.round && G.round.status === 'loading') G.round = null;
     applyVolume(false);
+    if (S.online) goOnline();
     render();
     try {
       if (await SpotifyApi.handleRedirect()) { S.source = 'spotify'; saveS(); flash('Spotify connected!', 'ok'); ui.screen = 'setup'; }

@@ -28,7 +28,9 @@ js/preview.js       30-second previews from Apple Music / Deezer (no login)
 js/spotify.js       Spotify login (PKCE), search, playback, playlists
 js/years.js         Finds each song's first-release year (MusicBrainz + Spotify)
 js/config.js        Optional: your Spotify Client ID
+js/online.js        Online play: host lobby, invite links, player screen, buzzing
 js/vendor/qrcode.js QR code generator (MIT, Kazuhiko Arase)
+js/vendor/peerjs.min.js  PeerJS 1.5.5 (MIT), browser-to-browser connections for online play
 fonts/              Barlow + Barlow Condensed (SIL Open Font License)
 ```
 
@@ -44,6 +46,15 @@ fonts/              Barlow + Barlow Condensed (SIL Open Font License)
 In every mode: max 1–3 songs by the same artist per game (default 2), and optional **bonus questions** for about
 120 famous songs (a token in Collect, a point in the points modes). **History** lists every finished game;
 click one for its full scoreboard and song list.
+
+## Online play (Discord nights)
+
+In setup → Players, press **Online**. You become the host: type your name and send the **invite link** to your friends.
+They open it, type a name and they're in. Each player's browser plays the song itself (30-second previews), so
+nobody hears a delayed stream. Whoever knows the song presses **Space** (or taps BUZZ): the song stops for everyone
+and their name pops up. Wrong? The host presses "Wrong, keep playing" and that player is locked out for the round.
+Reveal, scoring and next song stay with the host. The browsers connect directly (WebRTC via
+[PeerJS](https://peerjs.com), MIT); PeerJS's free public broker is only used to introduce them.
 
 ## Where the music plays
 
