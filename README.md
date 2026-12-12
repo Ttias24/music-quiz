@@ -16,7 +16,7 @@ each board; online players have their own). Every cost can be changed or turned 
   playlist, your own songs) the next song comes from.
 - **★ Unlock a decade** (off by default): fill any empty decade straight away.
 
-If a song is skipped (shown, nobody scores), a block on it moves on to the next song.
+A block lasts exactly one song, even if that song is skipped.
 
 Plain HTML/CSS/JS, no build step, no server, no tracking. Everything (players, game, saved playlists)
 is stored in the browser's `localStorage`.
@@ -66,8 +66,8 @@ for everyone and their name pops up. Wrong? The host presses "Wrong, keep playin
 for the round.
 
 **Reveal**, **Skip** and **Next song** are votes, and the host votes like everyone else. Once more than half of
-the room has voted, it happens after 5 seconds, so anyone can untick to wait a bit; if everyone votes it happens
-right away. A skipped song is shown, nobody scores it, then you vote for the next one. Scoring (who got it) stays
+the room has voted, it happens after 5 seconds (15 seconds while someone who buzzed is answering), so anyone can
+untick to wait a bit; if everyone votes it happens right away. A buzz stops any countdown and clears the votes. A skipped song is shown, nobody scores it, then you vote for the next one. Scoring (who got it) stays
 with the host. Everyone can tap an emoji (😍 🔥 😂 😱 👏 🥲 💃 🤯) to react to the song, or to the guess of
 whoever buzzed or won it.
 Messages go through a temporary

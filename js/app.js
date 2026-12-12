@@ -306,18 +306,20 @@
     if (!p || (r.locked || []).includes(p.name) || blockedNow(p.id)) return;
     r.buzz = { pid: p.id, name: p.name, color: p.color };
     log(`${p.name} buzzed`);
-    saveG(); pausePlayback();
+    saveG(); voteReset(); pausePlayback(); render();   // a buzz stops any countdown and starts the votes over
   }
   function buzzWrong() {
     const r = G && G.round;
     if (!r || !r.buzz) return;
     r.locked = [...(r.locked || []), r.buzz.name];
     log(`${r.buzz.name} was wrong, the song goes on`);
-    r.buzz = null; saveG(); resumePlayback();
+    r.buzz = null; saveG(); voteReset(); resumePlayback(); render();
   }
   // Room votes (online): Reveal, Skip and Next song. Everyone votes, the host too, one vote each.
-  // A majority starts a 5-second countdown (untick your vote to stop it); if everyone votes it goes right away.
-  const VOTE_WAIT = 5000;
+  // A majority starts a 5-second countdown (15 seconds while someone is answering; untick your vote to stop it).
+  // If everyone votes it goes right away.
+  const VOTE_WAIT = 5000, VOTE_WAIT_GUESS = 15000;
+  const voteWait = () => (G && G.round && G.round.buzz ? VOTE_WAIT_GUESS : VOTE_WAIT);
   const VOTE_KINDS = { reveal: 'Reveal', skip: 'Skip', next: 'Next song' };
   const VOTE_GO = { reveal: 'Revealing', skip: 'Skipping', next: 'Next song' };
   const vote = { key: '', on: {}, go: null, timer: null, tick: null };
@@ -335,7 +337,7 @@
   function voteStop() { clearTimeout(vote.timer); clearInterval(vote.tick); vote.go = null; }
   function voteReset() {   // a new song, or a new step of the same song, starts with no votes
     const r = G && G.round;
-    const k = G ? `${G.roundNo}:${r ? r.status : 'idle'}:${r && r.winner !== undefined ? 1 : 0}` : '';
+    const k = G ? `${G.roundNo}:${r ? r.status : 'idle'}:${r && r.winner !== undefined ? 1 : 0}:${r && r.buzz ? r.buzz.pid : ''}` : '';
     if (k !== vote.key) { vote.key = k; vote.on = {}; voteStop(); }
   }
   function votesFor(k) {
@@ -360,12 +362,13 @@
     if (best.n >= all) { voteDo(best.k); return; }
     if (!vote.go || vote.go.k !== best.k) {
       voteStop();
-      vote.go = { k: best.k, at: Date.now() + VOTE_WAIT };
+      const wait = voteWait();
+      vote.go = { k: best.k, at: Date.now() + wait };
       vote.timer = setTimeout(() => {
         const g = vote.go;
         if (g && voteOpen().includes(g.k) && votesFor(g.k).length >= voteNeed()) voteDo(g.k);
         else { voteStop(); render(); }
-      }, VOTE_WAIT);
+      }, wait);
       vote.tick = setInterval(render, 1000);
     }
     render();
@@ -379,14 +382,17 @@
   const voteLeft = () => vote.go ? Math.max(1, Math.ceil((vote.go.at - Date.now()) / 1000)) : 0;
   function voteBtn(k, cls, label) {
     const v = votesFor(k), mine = v.includes('host'), many = NDOnline.guests().length > 0;
-    return `<button class="${cls} vote" data-act="vote" data-k="${k}" aria-pressed="${mine}" title="${mine ? 'Tap again to take your vote back' : 'Everyone votes. A majority goes after 5 seconds'}">${mine ? '✓ ' : ''}${label}${many ? ` <span class="vcount">${v.length}/${voteNeed()}</span>` : ''}</button>`;
+    return `<button class="${cls} vote" data-act="vote" data-k="${k}" aria-pressed="${mine}" title="${mine ? 'Tap again to take your vote back' : 'Everyone votes. A majority goes after 5 seconds (15 while someone answers)'}"><span class="vchk" aria-hidden="true">✓</span>${label}${many ? ` <span class="vcount">${v.length}/${voteNeed()}</span>` : ''}</button>`;
   }
+  // The vote line under the buttons: always there online, so nothing moves when a countdown starts.
   function voteNoteHTML() {
-    const open = voteOpen();
-    if (!open.length || !NDOnline.guests().length) return '';
+    if (!isOnline()) return '';
+    const open = voteOpen(), r = G && G.round;
     const who = open.map(k => { const v = votesFor(k); return v.length ? `${VOTE_KINDS[k]}: ${v.map(id => esc(voterName(id))).join(', ')}` : ''; }).filter(Boolean);
-    return (vote.go ? `<div class="vote-go">⏳ ${VOTE_GO[vote.go.k]} in ${voteLeft()} s · untick your vote to wait</div>` : '')
-      + (who.length ? `<div class="queue-note">🗳 ${who.join(' · ')}</div>` : '');
+    const guess = r && r.buzz ? ` · ${esc(r.buzz.name)} is answering` : '';
+    const go = vote.go ? `⏳ ${VOTE_GO[vote.go.k]} in ${voteLeft()} s${guess || ' · untick to wait'}` : '';
+    const hint = open.length && voters().length > 1 ? `🗳 ${who.length ? who.join(' · ') : `${voteNeed()} of ${voters().length} votes start a countdown`}` : '';
+    return NDOnline.voteLineHTML(go, hint);
   }
 
   // Reactions (online): everyone can send an emoji to the song, or to the guess of whoever buzzed or won it.
@@ -419,11 +425,11 @@
     for (const [pid, t] of Object.entries(r.reacts)) if (pid !== 'song' && player(pid)) out.guesses.push({ name: player(pid).name, color: player(pid).color, t });
     return out;
   }
-  function reactHTML() {
+  function reactHTML() {   // always there online (greyed out between songs), so it never pushes things around
     const r = G && G.round;
-    if (!isOnline() || !r || (r.status !== 'playing' && r.status !== 'revealed')) return '';
-    const to = reactTarget();
-    return NDOnline.reactBarHTML(to ? `${(player(to) || {}).name}'s guess` : 'the song', 'data-act="react"', reactSummary());
+    if (!isOnline()) return '';
+    const on = r && (r.status === 'playing' || r.status === 'revealed'), to = on && reactTarget();
+    return NDOnline.reactBarHTML(to ? `${(player(to) || {}).name}'s guess` : 'the song', 'data-act="react"', on ? reactSummary() : null, !on);
   }
 
   function onlinePower(gid, name, m) {
@@ -441,11 +447,8 @@
     if (!r || r.status !== 'playing' || ui.busy) return;
     if (why !== true) pushUndo();
     if (why !== true) log(`${why === 'room' ? 'The room skipped' : 'Skipped'} “${r.song.title}” (${r.song.year}): nobody gets it`);
-    if ((r.blocked || []).length) {   // a block paid for this song moves on to the next one, since nobody got to answer
-      const keep = (G.blocks || []).filter(b => !r.blocked.some(x => x.id === b.target));
-      G.blocks = [...r.blocked.map(b => ({ target: b.id, by: b.by })), ...keep];
-      r.blocked = [];
-    }
+    // A block lasts exactly one song, skipped or not. (It used to move on to the next song after a skip,
+    // and since blocked players tend to vote Skip, it could go on forever.)
     r.status = 'revealed'; r.skipped = true; r.winner = null; r.result = 'skipped'; r.buzz = null;
     if (isPoints()) r.scored = true;
     ui.justRevealed = true; ui.showQR = false;
@@ -918,7 +921,7 @@
     const nm = id => (player(id) || {}).name || '?';
     const out = [];
     const r = G.round;
-    if (r && r.status !== 'idle' && (r.blocked || []).length) out.push(`🚫 Can't answer this song: ${r.blocked.map(b => `${nm(b.id)} (blocked by ${nm(b.by)})`).join(', ')}`);
+    if (r && r.status === 'playing' && (r.blocked || []).length) out.push(`🚫 Can't answer this song: ${r.blocked.map(b => `${nm(b.id)} (blocked by ${nm(b.by)})`).join(', ')}`);
     if (r && r.status === 'playing' && r.list) out.push(`🎚 This song is from ${r.list.name}, picked by ${nm(r.list.by)}`);
     if (withQueue && (G.queue || []).length) out.push(`♪ Coming up: ${G.queue.map(q => `${dLabel(q.d)} ×${q.left} (${nm(q.by)})`).join(', ')}`);
     if ((G.blocks || []).length) out.push(`🚫 Next song: ${G.blocks.map(b => `${nm(b.target)} can't answer (${nm(b.by)})`).join(', ')}`);
@@ -1326,7 +1329,7 @@
           <div class="row"><input readonly value="${esc(link)}"><button class="btn primary" data-act="copyInvite">Copy</button></div></div>
         <div class="field"><span>In the game (${roster.length})</span></div>
         <ul class="glist">${roster.map((x, i) => `<li><span class="dot" style="--c:${COLORS[i % COLORS.length]}"></span>${esc(x.name)}${x.gid === 'host' ? ' <span class="muted small">host</span>' : ''}</li>`).join('')}</ul>
-        <p class="note">Everyone, you included, hears the same 30-second clip in their own browser, on a loop until you move on, so there's no stream delay. Whoever knows it presses <b>Space</b> to buzz: the song stops for everyone and their name pops up. <b>Reveal</b>, <b>Skip</b> and <b>Next song</b> are votes: when most of the room has voted it goes after 5 seconds (untick to wait). Scoring stays with you. Tap an emoji to react to the song or someone's guess.</p>`
+        <p class="note">Everyone, you included, hears the same 30-second clip in their own browser, on a loop until you move on, so there's no stream delay. Whoever knows it presses <b>Space</b> to buzz: the song stops for everyone and their name pops up. <b>Reveal</b>, <b>Skip</b> and <b>Next song</b> are votes: when most of the room has voted it goes after 5 seconds, or 15 while someone is answering (untick to wait). A buzz stops any countdown. Scoring stays with you. Tap an emoji to react to the song or someone's guess.</p>`
       : st === 'error' ? `<p class="note bad">Could not start online play (${esc(ui.onlineErr || '')}). <button class="btn tiny" data-act="goOnline">Try again</button></p>`
       : '<p class="note">Starting online play…</p>'}
       <button class="btn tiny ghost danger" data-act="stopOnline">Stop hosting</button>`;
@@ -1540,7 +1543,7 @@
     }
     const deck = `<div class="deck"><div class="turntable ${spin}"><div class="vinyl"><div class="vinyl-label" style="--c:${revealed ? dVar(d) : 'var(--accent)'}"></div></div></div>${card}</div>`;
 
-    let status = '', controls = '', main = '', qr = '', award = '';
+    let status = '', controls = '', extra = '', main = '', qr = '', award = '';
     const link = shareUrl();
     const showQr = st === 'playing' && (qrMode() || ui.showQR) && link;
     if (st === 'idle') {
@@ -1552,11 +1555,12 @@
     } else if (st === 'playing') {
       status = qrMode() ? 'Scan the code to play the song' : ui.playing ? (isOnline() && !isPoints() ? 'Now playing… press Space to buzz' : 'Now playing… who knows it?') : 'Paused';
       const canCtl = !qrMode();
+      const qrBtns = isOnline() ? '' : `<button class="btn${canCtl ? ' tiny' : ''}" data-act="toggleQR" ${link ? '' : 'disabled'}>${showQr && !qrMode() ? 'Hide QR' : 'QR code'}</button>
+        ${link ? `<a class="btn${canCtl ? ' tiny' : ''}" href="${esc(link)}" target="_blank" rel="noopener" title="${media && media.kind === 'spotify' ? 'Opens Spotify, which shows the title' : 'Opens a hidden player'}">↗ Link</a>` : ''}`;
       controls = `${canCtl ? `<button class="btn" data-act="togglePlay">${ui.playing ? '❚❚ Pause' : '▶ Play'}</button>
-          <button class="btn" data-act="replay">⟲ Replay</button>` : ''}
-        <button class="btn" data-act="toggleQR" ${link ? '' : 'disabled'}>${showQr && !qrMode() ? 'Hide QR' : 'QR code'}</button>
-        ${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener" title="${media && media.kind === 'spotify' ? 'Opens Spotify, which shows the title' : 'Opens a hidden player'}">↗ Link</a>` : ''}
-        ${isOnline() ? voteBtn('skip', 'btn ghost', '⏭ Skip') : '<button class="btn ghost" data-act="skip" title="Show the song, nobody scores">Skip</button>'}${volHTML()}`;
+          <button class="btn" data-act="replay">⟲ Replay</button>` : qrBtns}
+        ${isOnline() ? voteBtn('skip', 'btn ghost', '⏭ Skip') : '<button class="btn ghost" data-act="skip" title="Show the song, nobody scores">Skip</button>'}`;
+      if (canCtl) extra = qrBtns;
       main = isOnline() ? voteBtn('reveal', 'btn primary big', 'Reveal') : `<button class="btn primary big" data-act="reveal">Reveal <kbd>Enter</kbd></button>`;
       if (showQr) {
         qr = `<div class="qr-box"><div class="qr">${qrSvg(link)}</div>
@@ -1564,16 +1568,18 @@
       }
     } else if (revealed) {
       const done = r.winner !== undefined;
-      status = '';
+      status = r.skipped ? `Skipped: nobody ${isPoints() ? 'scores' : 'gets'} this one.` : done ? '' : isPoints() ? 'Tick the points below' : 'Who got it? Pick below';
       controls = `<button class="btn" data-act="togglePlay">${ui.playing ? '❚❚ Pause' : '▶ Play'}</button>
-        ${done ? '' : '<button class="btn ghost" data-act="fixYear" title="Wrong year? Correct it before scoring">✎ Fix year</button>'}${volHTML()}`;
+        <button class="btn" data-act="replay">⟲ Replay</button>
+        ${done ? '' : '<button class="btn ghost" data-act="fixYear" title="Wrong year? Correct it before scoring">✎ Fix year</button>'}`;
+      const waitNext = why => `<button class="btn primary big" disabled title="${why}">Next song ▶</button>`;
       const nextBtn = isOnline() ? voteBtn('next', 'btn primary big', 'Next song ▶') : `<button class="btn primary big" data-act="newSong">Next song ▶ <kbd>Enter</kbd></button>`;
       if (r.skipped) {
-        award = `<div class="result">Skipped: nobody ${isPoints() ? 'scores' : 'gets'} this one.</div>`;
+        award = '';
         main = G.over ? '' : G.mode === 'turns' ? pickerHTML() : nextBtn;
       } else if (isPoints()) {
         award = bonusHTML(r) + pointsHTML(r);
-        main = done && !G.over ? (G.mode === 'turns' ? pickerHTML() : nextBtn) : '';
+        main = done && !G.over ? (G.mode === 'turns' ? pickerHTML() : nextBtn) : G.over ? '' : waitNext('Save the points first');
       } else {
       const both = G.answerRule === 'both';
       const who = G.players.map(p => blockedNow(p.id)
@@ -1581,7 +1587,7 @@
         : both
         ? `<span class="pgroup"><button class="btn pbtn" style="--c:${p.color}" data-act="award" data-p="${p.id}" aria-pressed="${r.winner === p.id && !r.half}" ${done ? 'disabled' : ''}>${esc(p.name)}</button><button class="btn pbtn half" style="--c:${p.color}" data-act="award" data-p="${p.id}" data-half="1" aria-pressed="${r.winner === p.id && !!r.half}" title="Only the artist or only the title: a token, and nobody else can win this card" ${done ? 'disabled' : ''}>½</button></span>`
         : `<button class="btn pbtn" style="--c:${p.color}" data-act="award" data-p="${p.id}" aria-pressed="${r.winner === p.id}" ${done ? 'disabled' : ''}>${esc(p.name)}</button>`).join('');
-      let result = '';
+      let result = '<div class="result placeholder" aria-hidden="true">&nbsp;</div>';
       if (done) {
         const p = r.winner && player(r.winner);
         result = r.result === 'filled' ? `<div class="result big-win" style="--c:${p.color}">${esc(p.name)} ${needN() > 1 ? 'completes' : 'fills'} the ${dLabel(d)}!</div>`
@@ -1595,23 +1601,28 @@
         ${both && !done ? '<p class="muted small" style="margin:-4px 0 8px">½ = called only one of them first: a token, and the card is gone.</p>' : ''}
         <div class="who">${who}<button class="btn ghost" data-act="award" data-p="" ${done ? 'disabled' : ''}>Nobody</button></div>
         ${result}</div>`;
-      main = done && !G.over ? nextBtn : '';
+      main = done && !G.over ? nextBtn : G.over ? '' : waitNext('Pick who got it first');
       }
     }
-    return `<section class="stage card">${deck}
-      <div class="stage-status">${status}</div>
-      ${G.round && G.round.buzz ? `<div class="buzzbanner" style="--c:${G.round.buzz.color}">🔔 <b>${esc(G.round.buzz.name)}</b> buzzed first!
+    const buzz = G.round && G.round.buzz;
+    const line = buzz ? `<div class="buzzbanner" style="--c:${buzz.color}">🔔 <b>${esc(buzz.name)}</b> buzzed first!
         ${G.round.status === 'playing' ? '<button class="btn tiny" data-act="buzzWrong" title="Wrong answer: the song goes on and that player is locked out this round">✗ Wrong, keep playing</button>' : ''}
-        ${G.round.status === 'playing' && cost('skip') && player(G.round.buzz.pid) && !powerWhyNot(player(G.round.buzz.pid), 'skip') ? `<button class="btn tiny" data-act="powSkip" data-p="${G.round.buzz.pid}" title="${esc(G.round.buzz.name)} spends ${cost('skip')} tokens: the song is skipped and nobody gets it">⏭ Force skip (${cost('skip')})</button>` : ''}</div>` : ''}
-      ${powerNotes(false).map(t => `<div class="queue-note">${esc(t)}</div>`).join('')}
+        ${G.round.status === 'playing' && cost('skip') && player(buzz.pid) && !powerWhyNot(player(buzz.pid), 'skip') ? `<button class="btn tiny" data-act="powSkip" data-p="${buzz.pid}" title="${esc(buzz.name)} spends ${cost('skip')} tokens: the song is skipped and nobody gets it">⏭ Force skip (${cost('skip')})</button>` : ''}</div>`
+      : `<span>${status}</span>`;
+    // Fixed order, with room kept for the parts that come and go, so buttons stay where they are.
+    // What changes size (notes, the scoring, the bonus question) sits at the bottom.
+    return `<section class="stage card">${deck}
+      <div class="stage-line">${line}</div>
+      <div class="main-action">${main}</div>
+      <div class="controls">${controls || '<button class="btn" disabled>▶ Play</button><button class="btn" disabled>⟲ Replay</button>'}</div>
+      <div class="controls sub">${extra}${volHTML()}</div>
+      ${qr}
       ${voteNoteHTML()}
+      ${reactHTML()}
+      ${powerNotes(false).map(t => `<div class="queue-note">${esc(t)}</div>`).join('')}
       ${G.round && G.round.status === 'playing' && (G.round.locked || []).length ? `<div class="queue-note">Locked out this round: ${G.round.locked.map(esc).join(', ')}</div>` : ''}
       ${(G.queue || []).length ? `<div class="queue-note">Coming up: ${G.queue.map(q => `<span class="dbadge" style="--c:${dVar(q.d)}">${dLabel(q.d)} ×${q.left}</span> ${esc((player(q.by) || {}).name || '')}`).join(', ')}</div>` : ''}
-      ${controls ? `<div class="controls">${controls}</div>` : ''}
-      ${qr}
       ${revealed ? award : ''}
-      ${main ? `<div class="main-action">${main}</div>` : ''}
-      ${reactHTML()}
     </section>`;
   }
 
@@ -1654,10 +1665,10 @@
         + `<span class="${p.tokens ? '' : 'muted '}small">&nbsp;${p.tokens} token${p.tokens === 1 ? '' : 's'}</span>`;
       const open = ui.spend && ui.spend.pid === p.id;
       const canSpend = anyPower() && !G.over && POWERS.some(pw => cost(pw.k) && !powerWhyNot(p, pw.k));
-      const blocked = blockedNow(p.id) || (G.blocks || []).some(b => b.target === p.id);
+      const blocked = (blockedNow(p.id) && r && r.status === 'playing') || (G.blocks || []).some(b => b.target === p.id);
       const lead = best > 0 && nCards(p) === best;
       return `<div class="board ${lead ? 'leader' : ''}" style="--c:${p.color}">
-        <div class="board-head"><span class="pname">${esc(p.name)}</span>${lead ? '<span class="crown" title="Leading">♛</span>' : ''}${blocked ? `<span class="pill" title="${blockedNow(p.id) ? "Can't answer this song" : "Can't answer the next song"}">🚫 blocked</span>` : ''}
+        <div class="board-head"><span class="pname">${esc(p.name)}</span>${lead ? '<span class="crown" title="Leading">♛</span>' : ''}${blocked ? `<span class="pill" title="${blockedNow(p.id) && r.status === 'playing' ? "Can't answer this song" : "Can't answer the next song"}">🚫 blocked</span>` : ''}
           <span class="progress">${n}<small> / ${G.decades.length}</small></span></div>
         <div class="bar"><i style="width:${(100 * nCards(p)) / (N * G.decades.length)}%"></i></div>
         <div class="slots" style="--n:${G.decades.length}">${slots}</div>
@@ -1765,13 +1776,18 @@
     try { renderInner(app); } finally { deckMemo = null; }
     if (isOnline() && NDOnline.isHosting()) NDOnline.sync(onlineState());
   }
+  let shown = '';
   function renderInner(app) {
-    app.innerHTML = (ui.screen === 'setup' || !G ? setupHTML() : gameHTML())
+    const scr = ui.screen === 'setup' || !G ? 'setup' : 'game';
+    const html = (scr === 'setup' ? setupHTML() : gameHTML())
       + (ui.modal === 'rules' ? rulesHTML()
         : ui.modal && ui.modal.type === 'review' ? reviewHTML()
         : ui.modal && ui.modal.type === 'scores' ? scoresHTML()
         : ui.modal && ui.modal.type === 'past' ? pastHTML()
         : ui.modal && ui.modal.type === 'history' ? historyHTML() : '');
+    if (scr === 'game' && shown === 'game') NDMorph.morph(app, html);   // in place: no blinking, nothing restarts
+    else app.innerHTML = html;
+    shown = scr;
     ui.justRevealed = false;
   }
 

@@ -19,15 +19,18 @@ window.NDOnline = (() => {
   // Reactions: the emoji bar and the emojis that float up the screen (host and players use the same ones).
   const REACTS = ['😍', '🔥', '😂', '😱', '👏', '🥲', '💃', '🤯'];
   const tally = t => Object.entries(t || {}).sort((a, b) => b[1] - a[1]).map(([e, n]) => `<span class="rt">${e}${n > 1 ? `<small>${n}</small>` : ''}</span>`).join('');
-  function reactBarHTML(label, attr, sum) {
+  // Always drawn the same size (greyed out between songs), with a line kept free for the tallies.
+  function reactBarHTML(label, attr, sum, off) {
     const rows = sum ? [
       sum.song && Object.keys(sum.song).length ? `<span class="rt-l">Song</span>${tally(sum.song)}` : '',
       ...(sum.guesses || []).map(x => `<span class="rt-l" style="color:${x.color}">${esc(x.name)}</span>${tally(x.t)}`),
     ].filter(Boolean) : [];
-    return `<div class="react-bar"><span class="muted small">React to ${esc(label)}</span>
-      <div class="react-btns">${REACTS.map(e => `<button class="react-btn" ${attr} data-e="${e}" aria-label="React with ${e}">${e}</button>`).join('')}</div>
-      ${rows.length ? `<div class="react-tally">${rows.join('<span class="rt-sep"></span>')}</div>` : ''}</div>`;
+    return `<div class="react-bar${off ? ' off' : ''}"><span class="muted small">${off ? 'Reactions open when the song plays' : `React to ${esc(label)}`}</span>
+      <div class="react-btns">${REACTS.map(e => `<button class="react-btn" ${attr} data-e="${e}" aria-label="React with ${e}" ${off ? 'disabled' : ''}>${e}</button>`).join('')}</div>
+      <div class="react-tally">${rows.join('<span class="rt-sep"></span>')}</div></div>`;
   }
+  // The vote line: a countdown and who voted. Its room is kept even when empty.
+  const voteLineHTML = (go, hint) => `<div class="vote-line"><div class="vote-go${go ? '' : ' idle'}">${go || '&nbsp;'}</div><div class="vote-who">${hint || '&nbsp;'}</div></div>`;
   let floats = 0;
   function floatReact(e, from, to) {
     if (!REACTS.includes(e) || floats > 24) return;
@@ -219,7 +222,7 @@ window.NDOnline = (() => {
 
   function canBuzz() {
     const s = g.s;
-    return s && s.phase === 'game' && s.mode === 'cards' && s.status === 'playing' && !s.buzz && !g.buzzSent && !(s.locked || []).includes(myName()) && !(s.blocked || []).includes(myName());
+    return s && s.phase === 'game' && s.mode === 'cards' && s.status === 'playing' && !s.buzz && s.players.some(p => p.name === myName()) && !g.buzzSent && !(s.locked || []).includes(myName()) && !(s.blocked || []).includes(myName());
   }
   const myName = () => (g.s && g.s.you && g.s.you[gid]) || g.name;
   function buzz() {
@@ -302,7 +305,7 @@ window.NDOnline = (() => {
         <p class="muted">Waiting for ${esc(s.host || 'the host')} to start the game.</p>
         <h3>Players</h3><ul class="glist">${(s.lobby || []).map(n => `<li>${esc(n)}</li>`).join('')}</ul></section>`;
     } else body = guestGameHTML(s);
-    app.innerHTML = `${top}<main class="main">${body}</main>${s && s.over && g.status === 'in' && s.phase === 'game' ? guestOverHTML(s) : ''}`;
+    window.NDMorph.morph(app, `${top}<main class="main">${body}</main>${s && s.over && g.status === 'in' && s.phase === 'game' ? guestOverHTML(s) : ''}`);   // in place: no blinking
     if (focused) { const i = $('#g-name'); if (i) i.focus(); }
   }
 
@@ -322,12 +325,14 @@ window.NDOnline = (() => {
     if (st === 'idle') status = s.turn ? `${esc(s.turn)} is picking a decade…` : s.votes ? 'Ready? Vote to start the song.' : `Waiting for ${esc(s.host)} to play the next song…`;
     else if (st === 'loading') status = 'Finding a song…';
     else if (st === 'playing') status = pts ? 'Write down the artist, the title and the year!' : g.playing ? 'Know it? Press Space or tap BUZZ!' : 'Paused';
-    else if (rev) status = s.skipped ? 'Skipped: nobody gets this one.' : '';
+    else if (rev) status = s.skipped ? 'Skipped: nobody gets this one.' : s.buzz ? '' : 'The host is checking who got it…';
     const buzzBanner = s.buzz ? `<div class="buzzbanner" style="--c:${s.buzz.color}">🔔 <b>${esc(s.buzz.name)}</b> buzzed first!${s.buzz.name === myName() ? ' Say the answer!' : ''}</div>` : '';
     const locked = (s.locked || []).includes(myName()) && st === 'playing' && !s.buzz;
     const blocked = (s.blocked || []).includes(myName()) && st === 'playing' && !s.buzz;
-    const buzzBtn = !pts && st === 'playing'
-      ? `<button class="buzz" data-g="buzz" ${canBuzz() ? '' : 'disabled'}>${g.buzzSent && !s.buzz ? 'Sent…' : blocked ? 'Blocked' : locked ? 'Locked out' : 'BUZZ'}<small>${blocked ? "someone spent tokens: you can't answer this one" : locked ? 'wrong answer this round' : 'or press Space'}</small></button>` : '';
+    // The BUZZ button stays in place all game (greyed out between songs), so nothing jumps.
+    const waitWhy = !s.players.some(p => p.name === myName()) ? "you're watching: not a player in this game" : st === 'playing' ? (s.buzz ? 'someone is answering' : 'or press Space') : st === 'revealed' ? 'wait for the next song' : 'wait for the song';
+    const buzzBtn = !pts
+      ? `<button class="buzz" data-g="buzz" ${canBuzz() ? '' : 'disabled'}>${g.buzzSent && !s.buzz && st === 'playing' ? 'Sent…' : blocked ? 'Blocked' : locked ? 'Locked out' : 'BUZZ'}<small>${blocked ? "someone spent tokens: you can't answer this one" : locked ? 'wrong answer this round' : waitWhy}</small></button>` : '';
     const me = s.players.find(p => p.name === myName());
     const pw = s.powers;
     const fskip = pw && pw.costs.skip && st === 'playing' && s.buzz && s.buzz.name === myName() && me && me.tokens >= pw.costs.skip
@@ -338,12 +343,12 @@ window.NDOnline = (() => {
     const voteBtns = v ? v.open.map(k => {
       const mine = (v.by[k] || []).includes(gid);
       const label = k === 'next' && st === 'idle' && !s.roundNo ? '▶ Start' : VOTE_LABEL[k];
-      return `<button class="btn ${k === 'skip' ? 'ghost' : 'primary'} vote" data-g="vote" data-k="${k}" aria-pressed="${mine}" title="${mine ? 'Tap again to take your vote back' : 'A majority goes after 5 seconds'}">${mine ? '✓ ' : ''}${label} <span class="vcount">${(v.by[k] || []).length}/${v.need}</span></button>`;
+      return `<button class="btn ${k === 'skip' ? 'ghost' : 'primary'} vote" data-g="vote" data-k="${k}" aria-pressed="${mine}" title="${mine ? 'Tap again to take your vote back' : 'A majority goes after 5 seconds (15 while someone answers)'}"><span class="vchk" aria-hidden="true">✓</span>${label} <span class="vcount">${(v.by[k] || []).length}/${v.need}</span></button>`;
     }).join('') : '';
     const voteWho = v ? v.open.filter(k => (v.names[k] || []).length).map(k => `${VOTE_LABEL[k].replace(/[▶⏭ ]+/g, ' ').trim()}: ${v.names[k].map(esc).join(', ')}`) : [];
-    const voteNote = (v && v.go ? `<div class="vote-go">⏳ ${VOTE_GO[v.go.k]} in ${v.go.left} s · untick your vote to wait</div>` : '')
-      + (voteWho.length ? `<div class="queue-note">🗳 ${voteWho.join(' · ')}</div>` : '');
-    const react = s.react ? reactBarHTML(s.react.to ? `${s.react.to}'s guess` : 'the song', 'data-g="react"', s.react.sum) : '';
+    const voteNote = voteLineHTML(v && v.go ? `⏳ ${VOTE_GO[v.go.k]} in ${v.go.left} s${s.buzz ? ` · ${esc(s.buzz.name)} is answering` : ' · untick to wait'}` : '',
+      v ? `🗳 ${voteWho.length ? voteWho.join(' · ') : `${v.need} of ${v.all} votes start a countdown`}` : '');
+    const react = s.react ? reactBarHTML(s.react.to ? `${s.react.to}'s guess` : 'the song', 'data-g="react"', s.react.sum) : reactBarHTML('the song', 'data-g="react"', null, true);
     const rows = [...s.players].sort((a, b) => b.score - a.score).map(p => `<div class="board" style="--c:${p.color}">
         <div class="board-head"><span class="pname">${esc(p.name)}</span>${p.name === s.turn ? '<span class="pill turn">picks next</span>' : ''}
           <span class="progress">${p.score}<small> ${pts ? 'pts' : `/ ${p.of}`}</small></span></div>
@@ -351,13 +356,14 @@ window.NDOnline = (() => {
         ${p.years.length ? `<div class="wonrow">${p.years.map(y => `<span class="ychip" style="--d:${dVar(y)}">${y}</span>`).join('')}</div>` : ''}</div>`).join('');
     return `<div class="game-grid">
       <section class="stage card">${deck}
-        <div class="stage-status">${status}</div>
-        ${buzzBanner}${fskip ? `<div class="controls">${fskip}</div>` : ''}${buzzBtn}
+        <div class="stage-line">${buzzBanner || `<span>${status}</span>`}</div>
+        ${buzzBtn}
+        <div class="controls votes">${voteBtns}</div>
+        ${voteNote}
+        <div class="controls">${tap}${fskip}${vol}</div>
+        ${react}
         ${(s.notes || []).map(t => `<div class="queue-note">${esc(t)}</div>`).join('')}
         ${s.bonus ? `<div class="bonus"><h3>Bonus question</h3><p class="bq">${esc(s.bonus.q)}</p>${s.bonus.a ? `<p class="ba">${esc(s.bonus.a)}</p>` : ''}</div>` : ''}
-        ${voteBtns ? `<div class="controls">${voteBtns}</div>` : ''}${voteNote}
-        <div class="controls">${tap}${vol}</div>
-        ${react}
         ${s.log && s.log.length ? `<ol class="glog">${s.log.map(l => `<li>${esc(l)}</li>`).join('')}</ol>` : ''}
       </section>
       <div>${spendPanel(s, me)}<section class="boards">${rows}</section>
@@ -403,5 +409,5 @@ window.NDOnline = (() => {
       <p class="muted small">Waiting for the host…</p></div></div>`;
   }
 
-  return { host, stop, send, sync, guests, isHosting, configured, inviteUrl, rid, joinId, isGuest: () => !!joinId(), startGuest, reactBarHTML, floatReact };
+  return { host, stop, send, sync, guests, isHosting, configured, inviteUrl, rid, joinId, isGuest: () => !!joinId(), startGuest, reactBarHTML, floatReact, voteLineHTML };
 })();
