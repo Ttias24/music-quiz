@@ -269,10 +269,12 @@
     try {
       await NDOnline.host(S.onlineId, {
         hostName: () => (S.onlineName || '').trim() || 'Host',
-        onGuests: () => { if (!checkSkipVotes()) render(); },   // someone left: the 75% bar may now be met
+        onGuests: () => checkVotes(),   // someone joined or left: the majority may have changed
         onMessage: (c, m) => {
           if (m.t === 'buzz') onlineBuzz(c.gid, c.name, m.n);
-          else if (m.t === 'skip') onlineSkipVote(c.gid, m.n, !!m.on);
+          else if (m.t === 'vote' && VOTE_KINDS[m.k]) castVote(c.gid, m.k, !!m.on, m.n);
+          else if (m.t === 'skip') castVote(c.gid, 'skip', !!m.on, m.n);   // older player pages
+          else if (m.t === 'react') onlineReact(c.gid, c.name, m.e);
           else if (m.t === 'power') onlinePower(c.gid, c.name, m);
         },
         onHello: gid => {   // someone (re)joined mid-song: start the song for them too
@@ -313,34 +315,117 @@
     log(`${r.buzz.name} was wrong, the song goes on`);
     r.buzz = null; saveG(); resumePlayback();
   }
-  // Vote to skip: players tap "Vote to skip"; once 75% of the connected players agree, the song is skipped.
-  // The host isn't counted: they can skip any time with the Skip button.
-  const SKIP_SHARE = 0.75;
-  const skipNeed = () => Math.max(1, Math.ceil(NDOnline.guests().length * SKIP_SHARE));
-  function skipVoters() {
-    const r = G && G.round;
-    if (!r || r.status !== 'playing') return [];
-    const here = new Set(NDOnline.guests().map(x => x.gid));
-    return (r.skipVotes || []).filter(gid => here.has(gid));   // votes of players who left don't count
+  // Room votes (online): Reveal, Skip and Next song. Everyone votes, the host too, one vote each.
+  // A majority starts a 5-second countdown (untick your vote to stop it); if everyone votes it goes right away.
+  const VOTE_WAIT = 5000;
+  const VOTE_KINDS = { reveal: 'Reveal', skip: 'Skip', next: 'Next song' };
+  const VOTE_GO = { reveal: 'Revealing', skip: 'Skipping', next: 'Next song' };
+  const vote = { key: '', on: {}, go: null, timer: null, tick: null };
+  const voters = () => ['host', ...NDOnline.guests().map(x => x.gid)];
+  const voteNeed = () => Math.floor(voters().length / 2) + 1;
+  const voterName = id => id === 'host' ? (S.onlineName || '').trim() || 'Host' : (NDOnline.guests().find(x => x.gid === id) || {}).name || '?';
+  function voteOpen() {
+    if (!isOnline() || !G || G.over || ui.busy || ui.screen !== 'game') return [];
+    const r = G.round, st = r ? r.status : 'idle';
+    if (st === 'playing') return ['reveal', 'skip'];
+    if (G.mode === 'turns') return [];   // the player whose turn it is picks a decade instead
+    if (st === 'idle' || (st === 'revealed' && r.winner !== undefined)) return ['next'];
+    return [];
   }
-  function onlineSkipVote(gid, n, on) {
+  function voteStop() { clearTimeout(vote.timer); clearInterval(vote.tick); vote.go = null; }
+  function voteReset() {   // a new song, or a new step of the same song, starts with no votes
     const r = G && G.round;
-    if (!r || r.status !== 'playing' || (n && n !== G.roundNo)) return;
-    const v = new Set(r.skipVotes || []);
-    if (on) v.add(gid); else v.delete(gid);
-    r.skipVotes = [...v]; saveG();
-    if (!checkSkipVotes()) render();
+    const k = G ? `${G.roundNo}:${r ? r.status : 'idle'}:${r && r.winner !== undefined ? 1 : 0}` : '';
+    if (k !== vote.key) { vote.key = k; vote.on = {}; voteStop(); }
   }
-  function checkSkipVotes() {
+  function votesFor(k) {
+    voteReset();
+    const here = new Set(voters());
+    return [...(vote.on[k] || [])].filter(id => here.has(id));   // votes of players who left don't count
+  }
+  function castVote(id, k, on, n) {
+    voteReset();
+    if (!voteOpen().includes(k) || (n && n !== G.roundNo)) return;
+    const set = vote.on[k] = vote.on[k] || new Set();
+    if (on === undefined) on = !set.has(id);
+    if (on) { set.add(id); for (const o of Object.keys(vote.on)) if (o !== k) vote.on[o].delete(id); }
+    else set.delete(id);
+    checkVotes();
+  }
+  function checkVotes() {
+    voteReset();
+    const all = voters().length, need = voteNeed();
+    const best = voteOpen().map(k => ({ k, n: votesFor(k).length })).filter(x => x.n >= need).sort((x, y) => y.n - x.n)[0];
+    if (!best) { if (vote.go) voteStop(); render(); return; }
+    if (best.n >= all) { voteDo(best.k); return; }
+    if (!vote.go || vote.go.k !== best.k) {
+      voteStop();
+      vote.go = { k: best.k, at: Date.now() + VOTE_WAIT };
+      vote.timer = setTimeout(() => {
+        const g = vote.go;
+        if (g && voteOpen().includes(g.k) && votesFor(g.k).length >= voteNeed()) voteDo(g.k);
+        else { voteStop(); render(); }
+      }, VOTE_WAIT);
+      vote.tick = setInterval(render, 1000);
+    }
+    render();
+  }
+  function voteDo(k) {
+    voteStop(); vote.on = {};
+    if (k === 'reveal') reveal();
+    else if (k === 'skip') skipSong('room');
+    else if (k === 'next') newSong();
+  }
+  const voteLeft = () => vote.go ? Math.max(1, Math.ceil((vote.go.at - Date.now()) / 1000)) : 0;
+  function voteBtn(k, cls, label) {
+    const v = votesFor(k), mine = v.includes('host'), many = NDOnline.guests().length > 0;
+    return `<button class="${cls} vote" data-act="vote" data-k="${k}" aria-pressed="${mine}" title="${mine ? 'Tap again to take your vote back' : 'Everyone votes. A majority goes after 5 seconds'}">${mine ? '✓ ' : ''}${label}${many ? ` <span class="vcount">${v.length}/${voteNeed()}</span>` : ''}</button>`;
+  }
+  function voteNoteHTML() {
+    const open = voteOpen();
+    if (!open.length || !NDOnline.guests().length) return '';
+    const who = open.map(k => { const v = votesFor(k); return v.length ? `${VOTE_KINDS[k]}: ${v.map(id => esc(voterName(id))).join(', ')}` : ''; }).filter(Boolean);
+    return (vote.go ? `<div class="vote-go">⏳ ${VOTE_GO[vote.go.k]} in ${voteLeft()} s · untick your vote to wait</div>` : '')
+      + (who.length ? `<div class="queue-note">🗳 ${who.join(' · ')}</div>` : '');
+  }
+
+  // Reactions (online): everyone can send an emoji to the song, or to the guess of whoever buzzed or won it.
+  const REACTS = ['😍', '🔥', '😂', '😱', '👏', '🥲', '💃', '🤯'];
+  const reactAt = {};
+  function reactTarget() {
     const r = G && G.round;
-    if (!isOnline() || !r || r.status !== 'playing' || ui.busy) return false;
-    const n = skipVoters().length;
-    if (!n || n < skipNeed()) return false;
-    log(`The room voted to skip “${r.song.title}”`);
-    flash('The room voted to skip this song.', 'ok');
-    skipSong(true);
-    return true;
+    if (!r) return null;
+    if (r.buzz) return r.buzz.pid;
+    if (r.status === 'revealed' && r.winner) return r.winner;
+    return null;
   }
+  function onlineReact(id, name, e) {
+    const r = G && G.round;
+    if (!REACTS.includes(e) || !r || (r.status !== 'playing' && r.status !== 'revealed')) return;
+    if (Date.now() - (reactAt[id] || 0) < 350) return;   // no emoji floods
+    reactAt[id] = Date.now();
+    const to = reactTarget(), toName = to ? (player(to) || {}).name : null;
+    r.reacts = r.reacts || {};
+    const t = r.reacts[to || 'song'] = r.reacts[to || 'song'] || {};
+    t[e] = (t[e] || 0) + 1;
+    NDOnline.send({ t: 'react', e, from: name, to: toName });
+    NDOnline.floatReact(e, name, toName);
+    saveG(); render();
+  }
+  function reactSummary() {   // the tallies, for the host's screen and the players'
+    const r = G && G.round;
+    if (!r || !r.reacts) return null;
+    const out = { song: r.reacts.song || null, guesses: [] };
+    for (const [pid, t] of Object.entries(r.reacts)) if (pid !== 'song' && player(pid)) out.guesses.push({ name: player(pid).name, color: player(pid).color, t });
+    return out;
+  }
+  function reactHTML() {
+    const r = G && G.round;
+    if (!isOnline() || !r || (r.status !== 'playing' && r.status !== 'revealed')) return '';
+    const to = reactTarget();
+    return NDOnline.reactBarHTML(to ? `${(player(to) || {}).name}'s guess` : 'the song', 'data-act="react"', reactSummary());
+  }
+
   function onlinePower(gid, name, m) {
     const p = onlinePlayer(gid, name), r = G && G.round;
     if (!p || !G || G.over) return;
@@ -349,15 +434,24 @@
     else if (m.k === 'list') powerList(p.id, String(m.arg || ''));
     else if (m.k === 'skip' && r && r.buzz && r.buzz.pid === p.id && m.n === G.roundNo) powerSkip(p.id);   // online: only after buzzing
   }
-  async function skipSong(logged) {
-    const pick = G.round && G.round.pick;
-    if (!logged && G.round && G.round.song) log(`Skipped “${G.round.song.title}”`);
-    const r = G.round;   // a block paid for this song moves on to the next one, since nobody got to answer
-    if (r && r.status === 'playing' && (r.blocked || []).length) {
+  // Skip: the song is shown and nobody scores. Then it's the next song as usual (in "Take turns" the same player picks again).
+  // why: undefined = the host's Skip button, 'room' = the room voted, true = already logged (force skip).
+  async function skipSong(why) {
+    const r = G && G.round;
+    if (!r || r.status !== 'playing' || ui.busy) return;
+    if (why !== true) pushUndo();
+    if (why !== true) log(`${why === 'room' ? 'The room skipped' : 'Skipped'} “${r.song.title}” (${r.song.year}): nobody gets it`);
+    if ((r.blocked || []).length) {   // a block paid for this song moves on to the next one, since nobody got to answer
       const keep = (G.blocks || []).filter(b => !r.blocked.some(x => x.id === b.target));
       G.blocks = [...r.blocked.map(b => ({ target: b.id, by: b.by })), ...keep];
+      r.blocked = [];
     }
-    if (G.mode === 'turns' && pick) await newSong(pick.d); else await newSong();
+    r.status = 'revealed'; r.skipped = true; r.winner = null; r.result = 'skipped'; r.buzz = null;
+    if (isPoints()) r.scored = true;
+    ui.justRevealed = true; ui.showQR = false;
+    recordRound(r);
+    if (isPoints() && G.pointSongs && G.roundNo >= G.pointSongs) finishPoints(false);
+    saveG(); render();
   }
   // Each player's browser plays the 30-second preview itself, even when the host plays Spotify.
   async function onlinePlay() {
@@ -389,7 +483,10 @@
     return {
       phase: 'game', host, you, mode: G.mode || 'cards', modeLabel: MODES[G.mode || 'cards'], roundNo: G.roundNo, total: pts ? G.pointSongs : 0, status: st,
       buzz: r && r.buzz ? { name: r.buzz.name, color: r.buzz.color } : null, locked: (r && r.locked) || [],
-      skip: st === 'playing' ? { votes: skipVoters(), need: skipNeed() } : null,
+      votes: voteOpen().length ? { open: voteOpen(), need: voteNeed(), all: voters().length, by: Object.fromEntries(voteOpen().map(k => [k, votesFor(k)])),
+        names: Object.fromEntries(voteOpen().map(k => [k, votesFor(k).map(voterName)])), go: vote.go ? { k: vote.go.k, left: voteLeft() } : null } : null,
+      skipped: !!(r && r.skipped),
+      react: r && (st === 'playing' || st === 'revealed') ? { to: reactTarget() ? (player(reactTarget()) || {}).name : null, sum: reactSummary() } : null,
       blocked: r && st !== 'idle' ? (r.blocked || []).map(b => (player(b.id) || {}).name) : [],
       notes: powerNotes(true),
       powers: anyPower() && !G.over ? {
@@ -419,7 +516,7 @@
     if (!G || G.over || ui.busy) return;
     if (G.mode === 'turns' && !forced) return;   // the player whose turn it is picks a decade first
     unlockAudio();
-    if (S.source === 'spotify' && S.spotifyOut === 'browser') SpotifyApi.activate();
+    if (S.source === 'spotify' && S.spotifyOut === 'browser' && !isOnline()) SpotifyApi.activate();
     await stopPlayback();
     pushUndo();
     G.queue = G.queue || [];
@@ -744,7 +841,7 @@
     const who = isPoints()
       ? G.players.filter(p => ptSum((r.pts || {})[p.id])).map(p => ({ name: p.name, pts: ptSum(r.pts[p.id]) }))
       : r.winner ? [{ name: player(r.winner).name, half: r.half || undefined }] : [];
-    G.songs.push({ n: G.roundNo, year: r.song.year, artist: r.song.artist, title: r.song.title, who });
+    G.songs.push({ n: G.roundNo, year: r.song.year, artist: r.song.artist, title: r.song.title, who, skipped: r.skipped || undefined });
   }
 
   // ---------- power-ups: what tokens buy (collect mode) ----------
@@ -898,7 +995,7 @@
 
   // ---------- playback ----------
   async function resolveMedia(song) {
-    if (S.source === 'spotify') {
+    if (S.source === 'spotify' && !isOnline()) {   // online, the host plays the same 30-second clip as the players
       if (song.uri) return { kind: 'spotify', key: keyOf(song), uri: song.uri, id: song.uri.split(':').pop() };
       const r = await SpotifyApi.search(song);
       return r && { kind: 'spotify', key: keyOf(song), ...r };
@@ -919,9 +1016,11 @@
     return 0;
   }
 
-  const qrMode = () => (S.source === 'spotify' ? S.spotifyOut === 'qr' : S.previewOut === 'qr');
+  const qrMode = () => !isOnline() && (S.source === 'spotify' ? S.spotifyOut === 'qr' : S.previewOut === 'qr');
 
+  let playSeq = 0;   // a newer start (or a stop) cancels an older start that is still loading
   async function startPlayback() {
+    const seq = ++playSeq;
     if (!media && G.round && G.round.song) {
       try { media = await resolveMedia(G.round.song); } catch (e) { return flash(playError(e), 'bad'); }
       if (!media) return flash('Could not find that song again. Skip it.', 'bad');
@@ -930,8 +1029,10 @@
     clearTimeout(stopTimer);
     try {
       if (media.kind === 'preview') {
+        audio.loop = isOnline();   // online the clip loops, so nobody's song stops after 30 seconds
         audio.src = media.url; audio.currentTime = 0;
         await audio.play();
+        if (seq !== playSeq) return;
       } else {
         let dev;
         if (S.spotifyOut === 'browser') dev = await ensureSdk();
@@ -946,6 +1047,7 @@
       ui.playing = true;
       if (+S.stopAfter) stopTimer = setTimeout(pausePlayback, +S.stopAfter * 1000);
     } catch (e) {
+      if (seq !== playSeq || (e && e.name === 'AbortError')) return;   // replaced by a newer song, not an error
       ui.playing = false;
       flash(playError(e), 'bad');
     }
@@ -995,7 +1097,7 @@
   }
 
   async function stopPlayback() {
-    clearTimeout(stopTimer);
+    clearTimeout(stopTimer); playSeq++;
     if (isOnline()) NDOnline.send({ t: 'stop' });
     const was = ui.playing; ui.playing = false;
     audio.pause();
@@ -1224,7 +1326,7 @@
           <div class="row"><input readonly value="${esc(link)}"><button class="btn primary" data-act="copyInvite">Copy</button></div></div>
         <div class="field"><span>In the game (${roster.length})</span></div>
         <ul class="glist">${roster.map((x, i) => `<li><span class="dot" style="--c:${COLORS[i % COLORS.length]}"></span>${esc(x.name)}${x.gid === 'host' ? ' <span class="muted small">host</span>' : ''}</li>`).join('')}</ul>
-        <p class="note">Each player hears the song in their own browser (30-second previews), so there's no stream delay. Whoever knows it presses <b>Space</b> to buzz: the song stops for everyone and their name pops up. Reveal and next song stay with you.</p>`
+        <p class="note">Everyone, you included, hears the same 30-second clip in their own browser, on a loop until you move on, so there's no stream delay. Whoever knows it presses <b>Space</b> to buzz: the song stops for everyone and their name pops up. <b>Reveal</b>, <b>Skip</b> and <b>Next song</b> are votes: when most of the room has voted it goes after 5 seconds (untick to wait). Scoring stays with you. Tap an emoji to react to the song or someone's guess.</p>`
       : st === 'error' ? `<p class="note bad">Could not start online play (${esc(ui.onlineErr || '')}). <button class="btn tiny" data-act="goOnline">Try again</button></p>`
       : '<p class="note">Starting online play…</p>'}
       <button class="btn tiny ghost danger" data-act="stopOnline">Stop hosting</button>`;
@@ -1326,6 +1428,7 @@
           </details>
         </section>
         <section class="card span-all"><h2><span class="step">3</span>Music</h2>
+          ${isOnline() && S.source === 'spotify' ? '<p class="note">You are hosting online: everyone, you included, hears the same 30-second clips so nobody is out of sync. Spotify full songs play when you are all in the same room.</p>' : ''}
           <div class="options">
             ${radio('source', 'preview', S.source, 'Quick previews', '30-second clips, no login. Works right away.')}
             ${radio('source', 'spotify', S.source, 'Spotify', 'Full songs from Spotify. Needs Premium and a one-time setup.')}
@@ -1442,7 +1545,7 @@
     const showQr = st === 'playing' && (qrMode() || ui.showQR) && link;
     if (st === 'idle') {
       status = G.roundNo ? '' : isPoints() ? 'Pens and paper ready? Eyes off the screen!' : 'Everyone ready? Eyes off the screen!';
-      main = G.mode === 'turns' ? pickerHTML() : `<button class="btn primary big" data-act="newSong">▶ New song <kbd>Enter</kbd></button>`;
+      main = G.mode === 'turns' ? pickerHTML() : isOnline() ? voteBtn('next', 'btn primary big', '▶ New song') : `<button class="btn primary big" data-act="newSong">▶ New song <kbd>Enter</kbd></button>`;
     } else if (st === 'loading') {
       status = 'Finding a song…';
       main = `<button class="btn primary big" disabled>Shuffling…</button>`;
@@ -1453,8 +1556,8 @@
           <button class="btn" data-act="replay">⟲ Replay</button>` : ''}
         <button class="btn" data-act="toggleQR" ${link ? '' : 'disabled'}>${showQr && !qrMode() ? 'Hide QR' : 'QR code'}</button>
         ${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener" title="${media && media.kind === 'spotify' ? 'Opens Spotify, which shows the title' : 'Opens a hidden player'}">↗ Link</a>` : ''}
-        <button class="btn ghost" data-act="skip" title="Skip this song without scoring">Skip</button>${volHTML()}`;
-      main = `<button class="btn primary big" data-act="reveal">Reveal <kbd>Enter</kbd></button>`;
+        ${isOnline() ? voteBtn('skip', 'btn ghost', '⏭ Skip') : '<button class="btn ghost" data-act="skip" title="Show the song, nobody scores">Skip</button>'}${volHTML()}`;
+      main = isOnline() ? voteBtn('reveal', 'btn primary big', 'Reveal') : `<button class="btn primary big" data-act="reveal">Reveal <kbd>Enter</kbd></button>`;
       if (showQr) {
         qr = `<div class="qr-box"><div class="qr">${qrSvg(link)}</div>
           <p class="small muted">${media.kind === 'spotify' ? 'Opens Spotify, which <b>shows the title</b>. Scanner: put the phone face down!' : 'Opens a player that never shows the title.'}</p></div>`;
@@ -1464,9 +1567,13 @@
       status = '';
       controls = `<button class="btn" data-act="togglePlay">${ui.playing ? '❚❚ Pause' : '▶ Play'}</button>
         ${done ? '' : '<button class="btn ghost" data-act="fixYear" title="Wrong year? Correct it before scoring">✎ Fix year</button>'}${volHTML()}`;
-      if (isPoints()) {
+      const nextBtn = isOnline() ? voteBtn('next', 'btn primary big', 'Next song ▶') : `<button class="btn primary big" data-act="newSong">Next song ▶ <kbd>Enter</kbd></button>`;
+      if (r.skipped) {
+        award = `<div class="result">Skipped: nobody ${isPoints() ? 'scores' : 'gets'} this one.</div>`;
+        main = G.over ? '' : G.mode === 'turns' ? pickerHTML() : nextBtn;
+      } else if (isPoints()) {
         award = bonusHTML(r) + pointsHTML(r);
-        main = done && !G.over ? (G.mode === 'turns' ? pickerHTML() : `<button class="btn primary big" data-act="newSong">Next song ▶ <kbd>Enter</kbd></button>`) : '';
+        main = done && !G.over ? (G.mode === 'turns' ? pickerHTML() : nextBtn) : '';
       } else {
       const both = G.answerRule === 'both';
       const who = G.players.map(p => blockedNow(p.id)
@@ -1488,7 +1595,7 @@
         ${both && !done ? '<p class="muted small" style="margin:-4px 0 8px">½ = called only one of them first: a token, and the card is gone.</p>' : ''}
         <div class="who">${who}<button class="btn ghost" data-act="award" data-p="" ${done ? 'disabled' : ''}>Nobody</button></div>
         ${result}</div>`;
-      main = done && !G.over ? `<button class="btn primary big" data-act="newSong">Next song ▶ <kbd>Enter</kbd></button>` : '';
+      main = done && !G.over ? nextBtn : '';
       }
     }
     return `<section class="stage card">${deck}
@@ -1497,13 +1604,14 @@
         ${G.round.status === 'playing' ? '<button class="btn tiny" data-act="buzzWrong" title="Wrong answer: the song goes on and that player is locked out this round">✗ Wrong, keep playing</button>' : ''}
         ${G.round.status === 'playing' && cost('skip') && player(G.round.buzz.pid) && !powerWhyNot(player(G.round.buzz.pid), 'skip') ? `<button class="btn tiny" data-act="powSkip" data-p="${G.round.buzz.pid}" title="${esc(G.round.buzz.name)} spends ${cost('skip')} tokens: the song is skipped and nobody gets it">⏭ Force skip (${cost('skip')})</button>` : ''}</div>` : ''}
       ${powerNotes(false).map(t => `<div class="queue-note">${esc(t)}</div>`).join('')}
-      ${isOnline() && skipVoters().length ? `<div class="queue-note">⏭ Votes to skip: <b>${skipVoters().length} of ${skipNeed()}</b> (${skipVoters().map(id => esc((NDOnline.guests().find(x => x.gid === id) || {}).name || '?')).join(', ')})</div>` : ''}
+      ${voteNoteHTML()}
       ${G.round && G.round.status === 'playing' && (G.round.locked || []).length ? `<div class="queue-note">Locked out this round: ${G.round.locked.map(esc).join(', ')}</div>` : ''}
       ${(G.queue || []).length ? `<div class="queue-note">Coming up: ${G.queue.map(q => `<span class="dbadge" style="--c:${dVar(q.d)}">${dLabel(q.d)} ×${q.left}</span> ${esc((player(q.by) || {}).name || '')}`).join(', ')}</div>` : ''}
       ${controls ? `<div class="controls">${controls}</div>` : ''}
       ${qr}
       ${revealed ? award : ''}
       ${main ? `<div class="main-action">${main}</div>` : ''}
+      ${reactHTML()}
     </section>`;
   }
 
@@ -1734,6 +1842,8 @@
       case 'newSong': await newSong(); break;
       case 'skip': await skipSong(); break;
       case 'reveal': reveal(); break;
+      case 'vote': castVote('host', el.dataset.k); break;
+      case 'react': onlineReact('host', (S.onlineName || '').trim() || 'Host', el.dataset.e); break;
       case 'togglePlay': ui.playing ? await pausePlayback() : await resumePlayback(); break;
       case 'replay': onlinePlay(); await startPlayback(); break;
       case 'toggleQR': ui.showQR = !ui.showQR; render(); break;
@@ -1815,6 +1925,7 @@
       if (G.over) return;
       if (st === 'revealed' && isPoints() && !G.round.scored) { savePoints(); return; }
       if (G.mode === 'turns' && st !== 'playing') return;
+      if (isOnline()) { const k = st === 'playing' ? 'reveal' : 'next'; if (voteOpen().includes(k)) castVote('host', k); return; }
       if (st === 'idle' || (st === 'revealed' && G.round.winner !== undefined)) newSong();
       else if (st === 'playing') reveal();
     } else if (e.key === ' ') {

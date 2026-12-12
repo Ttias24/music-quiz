@@ -390,3 +390,38 @@ details.help li { margin: 4px 0; }
 .powers-setup .field > span { display: block; text-transform: none; letter-spacing: 0; font-size: var(--fs-sm); color: var(--text); }
 .spend-card { padding: 12px 14px; margin-bottom: 12px; }
 .spend-card .row { display: flex; align-items: center; gap: 8px; }
+
+/* Room votes (online) */
+.btn.vote[aria-pressed="true"] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
+.btn.ghost.vote[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, var(--surface-2)); border-color: var(--accent); }
+.vcount { font-size: .8em; font-weight: 600; opacity: .8; margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, currentColor 14%, transparent); }
+.vote-go { margin: 4px auto 10px; padding: 8px 12px; text-align: center; font-weight: 600; background: color-mix(in srgb, var(--accent) 16%, var(--surface-2)); border-left: 4px solid var(--accent); animation: pop .3s ease-out; }
+
+/* Reactions */
+.react-bar { margin-top: 14px; padding-top: 10px; border-top: 1px dashed var(--line, color-mix(in srgb, var(--text) 15%, transparent)); text-align: center; }
+.react-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 6px; }
+.react-btn { font-size: 1.45rem; line-height: 1; width: 44px; height: 44px; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); background: var(--surface-2); cursor: pointer; transition: transform .12s; }
+.react-btn:hover { transform: scale(1.15); }
+.react-btn:active { transform: scale(.9); }
+.react-tally { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; margin-top: 8px; font-size: 1.05rem; }
+.react-tally .rt small { font-size: .7em; font-weight: 700; margin-left: 1px; color: var(--muted); }
+.react-tally .rt-l { font-size: var(--fs-sm); font-weight: 700; color: var(--muted); }
+.react-tally .rt-sep { width: 1px; height: 16px; background: color-mix(in srgb, var(--text) 20%, transparent); margin: 0 4px; }
+.react-float { position: fixed; bottom: 40px; z-index: 60; pointer-events: none; display: flex; flex-direction: column; align-items: center; animation: react-up 2.7s ease-out forwards; }
+.react-float .re { font-size: 2.6rem; filter: drop-shadow(0 3px 6px rgba(0,0,0,.35)); }
+.react-float small { font-size: .75rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--text); white-space: nowrap; }
+@keyframes react-up {
+  0% { transform: translateY(0) scale(.5); opacity: 0; }
+  12% { transform: translateY(-30px) scale(1.15); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: translateY(-55vh) scale(1); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .react-float { animation-duration: 1.5s; } }
+
+/* Phones: the turntable and the song card shrink so the stage fits the screen */
+@media (max-width: 460px) {
+  .game-grid { grid-template-columns: minmax(0, 1fr); }
+  .deck { gap: 10px; min-height: 0; }
+  .turntable { width: 38vw; height: 38vw; }
+  .songcard { width: min(180px, 46vw); }
+}

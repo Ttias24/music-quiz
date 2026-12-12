@@ -16,7 +16,7 @@ each board; online players have their own). Every cost can be changed or turned 
   playlist, your own songs) the next song comes from.
 - **★ Unlock a decade** (off by default): fill any empty decade straight away.
 
-If a song is skipped, a block on it moves on to the next song.
+If a song is skipped (shown, nobody scores), a block on it moves on to the next song.
 
 Plain HTML/CSS/JS, no build step, no server, no tracking. Everything (players, game, saved playlists)
 is stored in the browser's `localStorage`.
@@ -59,12 +59,18 @@ click one for its full scoreboard and song list.
 ## Online play (Discord nights)
 
 In setup → Players, press **Online**. You become the host: type your name and send the **invite link** to your friends.
-They open it, type a name and they're in. Each player's browser plays the song itself (30-second previews), so
-nobody hears a delayed stream. Whoever knows the song presses **Space** (or taps BUZZ): the song stops for everyone
-and their name pops up. Wrong? The host presses "Wrong, keep playing" and that player is locked out for the round.
-Nobody likes the song? Players tap **Vote to skip**: once 75% of the players in the room vote, it's skipped
-(the host can always skip with the Skip button).
-Reveal, scoring and next song stay with the host. Messages go through a temporary
+They open it, type a name and they're in. Everyone's browser, the host's too, plays the same 30-second clip
+on a loop until the room moves on, so nobody hears a delayed stream and nobody's song runs out early. (Spotify
+full songs are for playing in the room.) Whoever knows the song presses **Space** (or taps BUZZ): the song stops
+for everyone and their name pops up. Wrong? The host presses "Wrong, keep playing" and that player is locked out
+for the round.
+
+**Reveal**, **Skip** and **Next song** are votes, and the host votes like everyone else. Once more than half of
+the room has voted, it happens after 5 seconds, so anyone can untick to wait a bit; if everyone votes it happens
+right away. A skipped song is shown, nobody scores it, then you vote for the next one. Scoring (who got it) stays
+with the host. Everyone can tap an emoji (😍 🔥 😂 😱 👏 🥲 💃 🤯) to react to the song, or to the guess of
+whoever buzzed or won it.
+Messages go through a temporary
 [Supabase](https://supabase.com) Realtime channel (free plan); nothing is stored, and the room is gone when everyone
 leaves. The project's address and publishable key are in `js/config.js`.
 

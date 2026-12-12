@@ -16,6 +16,32 @@ window.NDOnline = (() => {
   const roomName = id => 'quiz-' + id;
   const configured = () => !!(CFG.supabaseUrl && CFG.supabaseKey);
 
+  // Reactions: the emoji bar and the emojis that float up the screen (host and players use the same ones).
+  const REACTS = ['😍', '🔥', '😂', '😱', '👏', '🥲', '💃', '🤯'];
+  const tally = t => Object.entries(t || {}).sort((a, b) => b[1] - a[1]).map(([e, n]) => `<span class="rt">${e}${n > 1 ? `<small>${n}</small>` : ''}</span>`).join('');
+  function reactBarHTML(label, attr, sum) {
+    const rows = sum ? [
+      sum.song && Object.keys(sum.song).length ? `<span class="rt-l">Song</span>${tally(sum.song)}` : '',
+      ...(sum.guesses || []).map(x => `<span class="rt-l" style="color:${x.color}">${esc(x.name)}</span>${tally(x.t)}`),
+    ].filter(Boolean) : [];
+    return `<div class="react-bar"><span class="muted small">React to ${esc(label)}</span>
+      <div class="react-btns">${REACTS.map(e => `<button class="react-btn" ${attr} data-e="${e}" aria-label="React with ${e}">${e}</button>`).join('')}</div>
+      ${rows.length ? `<div class="react-tally">${rows.join('<span class="rt-sep"></span>')}</div>` : ''}</div>`;
+  }
+  let floats = 0;
+  function floatReact(e, from, to) {
+    if (!REACTS.includes(e) || floats > 24) return;
+    floats++;
+    const d = document.createElement('div');
+    d.className = 'react-float';
+    d.style.left = (6 + Math.random() * 82) + '%';
+    d.innerHTML = `<span class="re">${e}</span><small>${esc(from)}${to ? ' → ' + esc(to) : ''}</small>`;
+    document.body.appendChild(d);
+    setTimeout(() => { d.remove(); floats--; }, 2700);
+  }
+  const VOTE_LABEL = { reveal: 'Reveal', skip: '⏭ Skip', next: 'Next song ▶' };
+  const VOTE_GO = { reveal: 'Revealing', skip: 'Skipping', next: 'Next song' };
+
   // The Supabase library is only loaded when someone hosts or joins.
   let sbPromise = null;
   function sb() {
@@ -180,12 +206,15 @@ window.NDOnline = (() => {
       if (g.s.phase !== 'game' || g.s.status === 'idle' || g.s.status === 'loading') { if (!audio.paused) audio.pause(); }
       renderGuest();
     } else if (m.t === 'play') {
+      if (m.n < curRound) return;   // an older song arriving late: ignore it
       curRound = m.n;
+      audio.loop = true;   // the clip loops until the host moves on, so it never stops after 30 seconds
       audio.src = m.url; audio.currentTime = +m.pos || 0;   // someone rejoining mid-song jumps to where the others are
       audio.play().catch(err => { if (err && err.name === 'NotAllowedError') { g.needTap = true; renderGuest(); } });
     } else if (m.t === 'pause') audio.pause();
     else if (m.t === 'resume') { if (audio.src && m.n === curRound) audio.play().catch(() => { g.needTap = true; renderGuest(); }); }
     else if (m.t === 'stop') { audio.pause(); audio.removeAttribute('src'); }
+    else if (m.t === 'react') floatReact(m.e, m.from, m.to);
   }
 
   function canBuzz() {
@@ -222,13 +251,20 @@ window.NDOnline = (() => {
       toHost({ t: 'power', k: el.dataset.k, arg: el.dataset.v, n: s.roundNo });
       g.spend = null; renderGuest();
     }
-    else if (a === 'skip') {   // tap again to take the vote back
-      const s = g.s;
-      if (!s || !s.skip || s.status !== 'playing') return;
-      const on = !s.skip.votes.includes(gid);
-      toHost({ t: 'skip', n: s.roundNo, on });
-      s.skip.votes = on ? [...s.skip.votes, gid] : s.skip.votes.filter(x => x !== gid);   // show it now; the host confirms
+    else if (a === 'vote') {   // Reveal / Skip / Next song: tap again to take the vote back
+      const s = g.s, k = el.dataset.k, v = s && s.votes;
+      if (!v || !v.open.includes(k)) return;
+      const on = !(v.by[k] || []).includes(gid);
+      toHost({ t: 'vote', k, n: s.roundNo, on });
+      for (const o of v.open) v.by[o] = (v.by[o] || []).filter(x => x !== gid);   // show it now; the host confirms
+      if (on) v.by[k].push(gid);
       renderGuest();
+    }
+    else if (a === 'react') {
+      const now = Date.now();
+      if (now - (g.reactAt || 0) < 350) return;
+      g.reactAt = now;
+      toHost({ t: 'react', e: el.dataset.e });
     }
     else if (a === 'tap') { audio.play().catch(() => {}); }
     else if (a === 'theme') {
@@ -283,10 +319,10 @@ window.NDOnline = (() => {
           ${st === 'playing' && s.pick ? `<span class="dbadge" style="--c:var(--d${s.pick.d})">${dLabel(s.pick.d)}</span><div class="cap" style="margin-top:4px">Picked by ${esc(s.pick.by)}</div>` : ''}</div>`;
     const deck = `<div class="deck"><div class="turntable ${g.playing ? 'spin' : ''}"><div class="vinyl"><div class="vinyl-label" style="--c:${rev ? dVar(s.song.year) : 'var(--accent)'}"></div></div></div>${card}</div>`;
     let status = '';
-    if (st === 'idle') status = s.turn ? `${esc(s.turn)} is picking a decade…` : `Waiting for ${esc(s.host)} to play the next song…`;
+    if (st === 'idle') status = s.turn ? `${esc(s.turn)} is picking a decade…` : s.votes ? 'Ready? Vote to start the song.' : `Waiting for ${esc(s.host)} to play the next song…`;
     else if (st === 'loading') status = 'Finding a song…';
     else if (st === 'playing') status = pts ? 'Write down the artist, the title and the year!' : g.playing ? 'Know it? Press Space or tap BUZZ!' : 'Paused';
-    else if (rev) status = '';
+    else if (rev) status = s.skipped ? 'Skipped: nobody gets this one.' : '';
     const buzzBanner = s.buzz ? `<div class="buzzbanner" style="--c:${s.buzz.color}">🔔 <b>${esc(s.buzz.name)}</b> buzzed first!${s.buzz.name === myName() ? ' Say the answer!' : ''}</div>` : '';
     const locked = (s.locked || []).includes(myName()) && st === 'playing' && !s.buzz;
     const blocked = (s.blocked || []).includes(myName()) && st === 'playing' && !s.buzz;
@@ -298,9 +334,16 @@ window.NDOnline = (() => {
       ? `<button class="btn" data-g="pw" data-k="skip" title="Nobody gets this song">⏭ Force skip (${pw.costs.skip} tokens)</button>` : '';
     const vol = `<label class="vol" title="Volume"><span aria-hidden="true">🔊</span><input type="range" min="0" max="100" step="5" value="${Math.round(audio.volume * 100)}" data-field="gvol" aria-label="Volume"></label>`;
     const tap = g.needTap ? '<button class="btn primary" data-g="tap">▶ Tap to hear the song</button>' : '';
-    const voted = !!(s.skip && s.skip.votes.includes(gid));
-    const skipBtn = st === 'playing' && s.skip
-      ? `<button class="btn ${voted ? '' : 'ghost'}" data-g="skip" aria-pressed="${voted}" title="${voted ? 'Tap again to take your vote back' : 'The song is skipped when ' + s.skip.need + ' players vote'}">${voted ? '✓ Voted to skip' : '⏭ Vote to skip'} <span class="muted small">${s.skip.votes.length}/${s.skip.need}</span></button>` : '';
+    const v = s.votes;
+    const voteBtns = v ? v.open.map(k => {
+      const mine = (v.by[k] || []).includes(gid);
+      const label = k === 'next' && st === 'idle' && !s.roundNo ? '▶ Start' : VOTE_LABEL[k];
+      return `<button class="btn ${k === 'skip' ? 'ghost' : 'primary'} vote" data-g="vote" data-k="${k}" aria-pressed="${mine}" title="${mine ? 'Tap again to take your vote back' : 'A majority goes after 5 seconds'}">${mine ? '✓ ' : ''}${label} <span class="vcount">${(v.by[k] || []).length}/${v.need}</span></button>`;
+    }).join('') : '';
+    const voteWho = v ? v.open.filter(k => (v.names[k] || []).length).map(k => `${VOTE_LABEL[k].replace(/[▶⏭ ]+/g, ' ').trim()}: ${v.names[k].map(esc).join(', ')}`) : [];
+    const voteNote = (v && v.go ? `<div class="vote-go">⏳ ${VOTE_GO[v.go.k]} in ${v.go.left} s · untick your vote to wait</div>` : '')
+      + (voteWho.length ? `<div class="queue-note">🗳 ${voteWho.join(' · ')}</div>` : '');
+    const react = s.react ? reactBarHTML(s.react.to ? `${s.react.to}'s guess` : 'the song', 'data-g="react"', s.react.sum) : '';
     const rows = [...s.players].sort((a, b) => b.score - a.score).map(p => `<div class="board" style="--c:${p.color}">
         <div class="board-head"><span class="pname">${esc(p.name)}</span>${p.name === s.turn ? '<span class="pill turn">picks next</span>' : ''}
           <span class="progress">${p.score}<small> ${pts ? 'pts' : `/ ${p.of}`}</small></span></div>
@@ -312,7 +355,9 @@ window.NDOnline = (() => {
         ${buzzBanner}${fskip ? `<div class="controls">${fskip}</div>` : ''}${buzzBtn}
         ${(s.notes || []).map(t => `<div class="queue-note">${esc(t)}</div>`).join('')}
         ${s.bonus ? `<div class="bonus"><h3>Bonus question</h3><p class="bq">${esc(s.bonus.q)}</p>${s.bonus.a ? `<p class="ba">${esc(s.bonus.a)}</p>` : ''}</div>` : ''}
-        <div class="controls">${tap}${skipBtn}${vol}</div>
+        ${voteBtns ? `<div class="controls">${voteBtns}</div>` : ''}${voteNote}
+        <div class="controls">${tap}${vol}</div>
+        ${react}
         ${s.log && s.log.length ? `<ol class="glog">${s.log.map(l => `<li>${esc(l)}</li>`).join('')}</ol>` : ''}
       </section>
       <div>${spendPanel(s, me)}<section class="boards">${rows}</section>
@@ -358,5 +403,5 @@ window.NDOnline = (() => {
       <p class="muted small">Waiting for the host…</p></div></div>`;
   }
 
-  return { host, stop, send, sync, guests, isHosting, configured, inviteUrl, rid, joinId, isGuest: () => !!joinId(), startGuest };
+  return { host, stop, send, sync, guests, isHosting, configured, inviteUrl, rid, joinId, isGuest: () => !!joinId(), startGuest, reactBarHTML, floatReact };
 })();
