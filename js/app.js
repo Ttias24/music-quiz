@@ -47,11 +47,20 @@
     lists: [],                // saved Spotify playlists: { id, name, songs, on }
     usePast: false,           // false = never draw past songs again
     records: {},              // all-time stats per player name: { games, wins, correct }
+    mode: 'cards',            // 'cards' = collect decades, 'points' = everyone writes answers, 'turns' = players take turns picking the decade
+    need: 1,                  // cards needed per decade (cards mode)
+    answerRule: 'either',     // 'either' = artist or title is enough, 'both' = artist and title (only one of them = a token)
+    artistMax: 2,             // max songs by the same artist per game, 0 = no limit
+    pointSongs: 20,           // songs per game in the points modes, 0 = until you end it
+    yearRule: 'exact',        // points modes: 'exact' or 'one' (a year off still counts)
+    bonusQ: true,             // bonus questions after the reveal, when we have one for the song
+    volume: 70,
   };
   const S = Object.assign({}, DEFAULTS, load('nd_settings', {}));
   if (S.imported && S.imported.length) { S.lists = [...(S.lists || []), { id: 'imported', name: 'Imported songs', songs: S.imported, on: true }]; }
   delete S.imported; delete S.exactBonus; delete S.wildCost;
   let G = load('nd_game', null);
+  if (G && G.players) for (const p of G.players) for (const d of Object.keys(p.cards || {})) if (!Array.isArray(p.cards[d])) p.cards[d] = [p.cards[d]];
   const ui = {
     screen: G ? 'game' : 'setup',
     modal: null, spUser: null, devices: [], wildFor: null, justRevealed: false,
@@ -65,6 +74,24 @@
   const saveS = () => save('nd_settings', S);
   const saveG = () => save('nd_game', G);
   const player = id => G.players.find(p => p.id === id);
+  // A player's cards for a decade, as a list (older saved games stored a single card).
+  const cardsOf = (p, d) => { const c = p.cards && p.cards[d]; return !c ? [] : Array.isArray(c) ? c : [c]; };
+  const needN = () => (G && +G.need) || 1;
+  const decDone = (p, d) => cardsOf(p, d).length >= needN();
+  const nDone = p => G.decades.filter(d => decDone(p, d)).length;
+  const nCards = p => G.decades.reduce((n, d) => n + Math.min(needN(), cardsOf(p, d).length), 0);
+  const isPoints = () => !!(G && G.mode && G.mode !== 'cards');
+  const MODES = { cards: 'Collect decades', points: 'Points', turns: 'Pick a decade' };
+  const artistOk = s => !G.artistMax || ((G.artists || {})[mainA(s.artist)] || 0) < G.artistMax;
+  const turnPlayer = () => G.players[(G.turn || 0) % G.players.length];
+  const ptSum = x => (x ? ['a', 't', 'y', 'b'].filter(k => x[k]).length : 0);
+  const chip = (w, extra = '') => `<span class="ychip${w.half ? ' half' : ''}" style="--d:${dVar(Math.min(2020, Math.max(1950, decadeOf(w.year))))}" title="${esc(w.title)} – ${esc(w.artist)}${w.half ? ' (half)' : ''}${w.pts ? ` · ${w.pts} p` : ''}">${w.year}${extra}</span>`;
+  // Bonus questions, matched to songs the same way songs are matched to each other.
+  const TRIVIA = new Map(Object.entries(window.ND_TRIVIA || {}).map(([k, v]) => { const [artist, title] = k.split('|'); return [keyOf({ artist, title }), v]; }));
+  const triviaFor = song => TRIVIA.get(keyOf(song)) || null;
+  const HIST = 'nd_history';
+  const loadHist = () => load(HIST, []);
+  const saveHist = h => save(HIST, h.slice(-100));
 
   function flash(msg, kind = '') {
     const t = $('#toast');
@@ -109,7 +136,15 @@
   delete S.past;
   // All songs you can draw: ticked lists merged, each song once (even if it's in several lists),
   // minus songs that have come up before (unless "Past songs" is ticked).
+  let deckMemo = null;   // only while render() runs
   function fullDeck() {
+    const mk = S.usePast ? 'all' : 'new';
+    if (deckMemo && deckMemo[mk]) return deckMemo[mk];
+    const out = fullDeckRaw();
+    if (deckMemo) deckMemo[mk] = out;
+    return out;
+  }
+  function fullDeckRaw() {
     const map = new Map();
     const fromLists = (S.lists || []).filter(l => l.on).flatMap(l => l.songs.map(x => ({ ...x, list: l.id })));
     for (const s of [...builtIn(), ...parseCustom(S.customText), ...fromLists]) {
@@ -158,7 +193,10 @@
     if (!S.decades.length) return flash('Pick at least one decade.', 'bad');
     const counts = deckCounts();
     const empty = S.decades.filter(d => !counts[d]);
-    if (empty.length) {
+    if (S.mode === 'points' && !S.decades.some(d => counts[d])) return flash('No songs in the chosen decades. Tick more lists or decades.', 'bad');
+    if (S.mode === 'turns' && empty.length) {
+      if (!confirm(`Your lists have no songs from the ${empty.map(dLabel).join(', ')}. Picking that decade will pull in songs from the built-in hits. Start anyway?`)) return;
+    } else if (S.mode === 'cards' && empty.length) {
       const names = empty.map(dLabel).join(', ');
       if (S.tokenMode === 'request') {
         if (!confirm(`Your lists have no songs from the ${names}. Players can still request that decade with tokens, and songs will be pulled in from the built-in hits. Start anyway?`)) return;
@@ -169,7 +207,13 @@
     if (S.source === 'spotify' && !SpotifyApi.isConnected()) return flash('Connect Spotify first, or switch to Quick previews.', 'bad');
     stopPlayback();
     G = {
-      players: names.map((name, i) => ({ id: 'p' + i, name, color: COLORS[i % COLORS.length], cards: {}, tokens: 0 })),
+      players: names.map((name, i) => ({ id: 'p' + i, name, color: COLORS[i % COLORS.length], cards: {}, tokens: 0, points: 0, won: [] })),
+      mode: MODES[S.mode] ? S.mode : 'cards',
+      need: +S.need || 1,
+      answerRule: S.answerRule === 'both' ? 'both' : 'either',
+      artistMax: +S.artistMax || 0, artists: {},
+      pointSongs: +S.pointSongs || 0, yearRule: S.yearRule, bonusQ: !!S.bonusQ,
+      turn: 0, songs: [], started: Date.now(),
       decades: [...S.decades].sort((a, b) => a - b),
       tokenMode: S.tokenMode === 'request' ? 'request' : 'unlock',
       wildCost: S.tokenMode === 'request' ? +S.requestCost : +S.tokenCost,
@@ -191,23 +235,25 @@
     saveG(); render();
   }
 
-  async function newSong() {
+  async function newSong(forced) {
     if (!G || G.over || ui.busy) return;
+    if (G.mode === 'turns' && !forced) return;   // the player whose turn it is picks a decade first
     unlockAudio();
     if (S.source === 'spotify' && S.spotifyOut === 'browser') SpotifyApi.activate();
     await stopPlayback();
     pushUndo();
     G.queue = G.queue || [];
-    let pool = fullDeck().filter(s => G.decades.includes(decadeOf(s.year)) && !G.used.includes(keyOf(s)));
-    let req = G.queue[0] || null;
+    let pool = fullDeck().filter(s => G.decades.includes(decadeOf(s.year)) && !G.used.includes(keyOf(s)) && artistOk(s));
+    let req = forced ? { d: forced, by: turnPlayer().id, left: 1, turn: true } : (G.queue[0] || null);
     if (req) {
       let sub = pool.filter(s => decadeOf(s.year) === req.d);
       // Nothing left from that decade in the chosen lists? Bring in songs from the built-in hits.
       if (!sub.length) {
         const past = S.usePast ? new Set() : pastSet();
-        sub = (builtIn().length ? builtIn() : SONGS).filter(s => decadeOf(s.year) === req.d && !G.used.includes(keyOf(s)) && !isPast(s, past)).map(s => ({ ...s, _k: keyOf(s), added: true }));
+        sub = (builtIn().length ? builtIn() : SONGS).filter(s => decadeOf(s.year) === req.d && !G.used.includes(keyOf(s)) && !isPast(s, past) && artistOk(s)).map(s => ({ ...s, _k: keyOf(s), added: true }));
       }
       if (sub.length) pool = sub;
+      else if (req.turn) { undoStack.pop(); return flash(`No songs left from the ${dLabel(req.d)}. Pick another decade.`, 'bad'); }
       else {
         const who = player(req.by);
         if (who) who.tokens += G.wildCost;
@@ -236,7 +282,9 @@
           media = m; G.roundNo++;
           G.round = { status: 'playing', song, winner: undefined };
           addPast(song);
-          if (req) {
+          G.artists = G.artists || {}; G.artists[mainA(song.artist)] = (G.artists[mainA(song.artist)] || 0) + 1;
+          if (req && req.turn) G.round.pick = { d: req.d, by: req.by };
+          else if (req) {
             req.left--;
             G.round.req = { d: req.d, by: req.by, left: req.left };
             if (req.left <= 0) G.queue.shift();
@@ -407,43 +455,104 @@
     if (!r || r.status !== 'playing') return;
     pushUndo();
     r.status = 'revealed'; ui.justRevealed = true; ui.showQR = false;
+    if (G.bonusQ !== false) { const t = triviaFor(r.song); if (t && t.length) r.q = { q: t[rand(t.length)], open: false }; }
     saveG(); render();
   }
 
-  function award(pid) {
+  function award(pid, half) {
     const r = G.round;
     if (!r || r.status !== 'revealed' || r.winner !== undefined) return;
     pushUndo();
-    r.winner = pid;
+    r.winner = pid; r.half = !!(pid && half);
     const d = decadeOf(r.song.year);
-    if (pid) {
-      const p = player(pid);
-      (p.won = p.won || []).push({ year: r.song.year, artist: r.song.artist, title: r.song.title, n: G.roundNo });
-    }
-    if (pid && !G.decades.includes(d)) {
-      const p = player(pid); p.tokens++; r.result = 'outside';
+    const p = pid && player(pid);
+    if (p) (p.won = p.won || []).push({ year: r.song.year, artist: r.song.artist, title: r.song.title, n: G.roundNo, half: r.half || undefined });
+    if (p && r.half) {   // only artist or only title: a token, and the card is gone for everyone
+      p.tokens++; r.result = 'half';
+      log(`${p.name} got half of “${r.song.title}”: +1 token`);
+    } else if (p && !G.decades.includes(d)) {
+      p.tokens++; r.result = 'outside';
       log(`${p.name} got “${r.song.title}” (${r.song.year}), not a decade in this game: +1 token`);
-    } else if (pid) {
-      const p = player(pid);
-      if (!p.cards[d]) {   // a new decade is the reward: no token
-        p.cards[d] = { year: r.song.year, artist: r.song.artist, title: r.song.title };
-        r.result = 'filled'; ui.newSlot = pid + d;
-        log(`${p.name} claims the ${dLabel(d)} with “${r.song.title}” (${r.song.year})`);
+    } else if (p) {
+      if (!decDone(p, d)) {   // a card towards an unfinished decade is the reward: no token
+        p.cards[d] = [...cardsOf(p, d), { year: r.song.year, artist: r.song.artist, title: r.song.title }];
+        r.result = decDone(p, d) ? 'filled' : 'partial'; ui.newSlot = pid + d;
+        log(needN() > 1
+          ? `${p.name} gets a ${dLabel(d)} card with “${r.song.title}” (${r.song.year}): ${cardsOf(p, d).length}/${needN()}`
+          : `${p.name} claims the ${dLabel(d)} with “${r.song.title}” (${r.song.year})`);
       } else {
-        p.tokens++;
-        r.result = 'dupe';
-        log(`${p.name} got “${r.song.title}”, already had the ${dLabel(d)}: +1 token`);
+        p.tokens++; r.result = 'dupe';
+        log(`${p.name} got “${r.song.title}”, the ${dLabel(d)} were already done: +1 token`);
       }
     } else {
       r.result = 'nobody';
       log(`Nobody got “${r.song.title}” (${r.song.year})`);
     }
+    recordRound(r);
     checkWin(); saveG(); render();
+  }
+
+  // Points modes: the host ticks what each player wrote down correctly.
+  function togglePt(pid, k) {
+    const r = G.round;
+    if (!r || r.status !== 'revealed' || r.scored) return;
+    r.pts = r.pts || {};
+    const x = r.pts[pid] = r.pts[pid] || {};
+    x[k] = !x[k];
+    saveG(); render();
+  }
+  function savePoints() {
+    const r = G.round;
+    if (!r || r.status !== 'revealed' || r.scored) return;
+    pushUndo();
+    r.scored = true; r.winner = null;
+    const got = [];
+    for (const p of G.players) {
+      const x = (r.pts || {})[p.id];
+      const n = ptSum(x);
+      if (!n) continue;
+      p.points = (p.points || 0) + n;
+      (p.won = p.won || []).push({ year: r.song.year, artist: r.song.artist, title: r.song.title, n: G.roundNo, pts: n, perfect: !!(x.a && x.t && x.y) || undefined });
+      got.push(`${p.name} +${n}`);
+    }
+    log(`“${r.song.title}” (${r.song.year}): ${got.length ? got.join(', ') : 'no points'}`);
+    recordRound(r);
+    if (G.mode === 'turns') G.turn = ((G.turn || 0) + 1) % G.players.length;
+    if (G.pointSongs && G.roundNo >= G.pointSongs) finishPoints(false);
+    saveG(); render();
+  }
+  function finishPoints(ended) {
+    const rank = [...G.players].sort((a, b) => (b.points || 0) - (a.points || 0) || perfects(b) - perfects(a));
+    const tie = rank[1] && (rank[0].points || 0) === (rank[1].points || 0) && perfects(rank[0]) === perfects(rank[1]);
+    G.over = { id: tie ? null : rank[0].id, ended };
+    log(`Quiz over after ${G.roundNo} songs${tie ? ': a tie' : `: ${rank[0].name} wins with ${rank[0].points || 0} points`}`);
+    if (!tie) setTimeout(confetti, 250);
+  }
+  const perfects = p => (p.won || []).filter(w => w.perfect).length;
+
+  // Bonus question: in collect mode one player can win a token; in points modes it's a column in the score table.
+  function bonusToken(pid) {
+    const r = G.round;
+    if (!r || !r.q || r.q.by !== undefined) return;
+    pushUndo();
+    r.q.by = pid || null;
+    const p = pid && player(pid);
+    if (p) { p.tokens++; log(`${p.name} answered the bonus question: +1 token`); }
+    saveG(); render();
+  }
+
+  // Every finished round goes into the game's song list (shown in History).
+  function recordRound(r) {
+    G.songs = G.songs || [];
+    const who = isPoints()
+      ? G.players.filter(p => ptSum((r.pts || {})[p.id])).map(p => ({ name: p.name, pts: ptSum(r.pts[p.id]) }))
+      : r.winner ? [{ name: player(r.winner).name, half: r.half || undefined }] : [];
+    G.songs.push({ n: G.roundNo, year: r.song.year, artist: r.song.artist, title: r.song.title, who });
   }
 
   function placeWild(pid, d) {
     const p = player(pid);
-    if (!p || p.tokens < G.wildCost || p.cards[d]) return;
+    if (!p || p.tokens < G.wildCost || decDone(p, d)) return;
     if (G.tokenMode === 'request') {
       pushUndo();
       p.tokens -= G.wildCost;
@@ -455,14 +564,26 @@
       return;
     }
     pushUndo();
-    p.tokens -= G.wildCost; p.cards[d] = { wild: true };
+    p.tokens -= G.wildCost; p.cards[d] = [...cardsOf(p, d), { wild: true }];
     ui.wildFor = null; ui.newSlot = pid + d;
-    log(`${p.name} spends ${G.wildCost} tokens to unlock the ${dLabel(d)}`);
+    log(needN() > 1 ? `${p.name} spends ${G.wildCost} tokens on a ${dLabel(d)} card (${cardsOf(p, d).length}/${needN()})` : `${p.name} spends ${G.wildCost} tokens to unlock the ${dLabel(d)}`);
     checkWin(); saveG(); render();
   }
 
+  // A summary of the game: what History stores and what the final scoreboard shows.
+  function snapshot() {
+    const pts = isPoints();
+    return {
+      id: (G.started || Date.now()).toString(36), at: Date.now(), mode: G.mode || 'cards', need: needN(),
+      decades: G.decades.length, rounds: G.roundNo, ended: !!(G.over && G.over.ended),
+      winner: G.over && G.over.id ? player(G.over.id).name : null,
+      players: G.players.map(p => ({ name: p.name, color: p.color, done: pts ? 0 : nDone(p), cards: pts ? 0 : nCards(p), tokens: p.tokens || 0, points: p.points || 0, won: p.won || [] })),
+      songs: G.songs || [],
+    };
+  }
   function finalizeGame() {
     if (!G || !G.over || G.recorded) return;
+    const h = loadHist(); h.push(snapshot()); saveHist(h);
     S.records = S.records || {};
     for (const p of G.players) {
       const r = S.records[p.name] = S.records[p.name] || { games: 0, wins: 0, correct: 0 };
@@ -477,7 +598,11 @@
     if (!G || G.over) return;
     if (!confirm('End the quiz now and show the final scores?')) return;
     pushUndo(); stopPlayback();
-    const score = p => [G.decades.filter(d => p.cards[d]).length, (p.won || []).length];
+    if (isPoints()) {
+      if (G.round && !(G.round.status === 'revealed' && G.round.scored)) G.round = null;
+      finishPoints(true); saveG(); render(); return;
+    }
+    const score = p => [nDone(p), nCards(p) * 1000 + (p.won || []).length];
     const rank = [...G.players].sort((a, b) => score(b)[0] - score(a)[0] || score(b)[1] - score(a)[1]);
     const tie = rank[1] && score(rank[0]).join() === score(rank[1]).join();
     G.over = { id: tie ? null : rank[0].id, ended: true };
@@ -488,7 +613,8 @@
   }
 
   function checkWin() {
-    const w = G.players.find(p => G.decades.every(d => p.cards[d]));
+    if (isPoints()) return;
+    const w = G.players.find(p => G.decades.every(d => decDone(p, d)));
     if (w && !G.over) { G.over = { id: w.id }; log(`${w.name} completed the collection!`); setTimeout(confetti, 250); }
   }
 
@@ -505,7 +631,7 @@
 
   function ensureSdk() {
     if (sdkDevice) return Promise.resolve(sdkDevice);
-    if (!sdkPromise) sdkPromise = SpotifyApi.initPlayer('Needle Drop').then(id => (sdkDevice = id)).catch(e => { sdkPromise = null; throw e; });
+    if (!sdkPromise) sdkPromise = SpotifyApi.initPlayer('Needle Drop', (+S.volume) / 100).then(id => (sdkDevice = id)).catch(e => { sdkPromise = null; throw e; });
     return sdkPromise;
   }
 
@@ -576,6 +702,18 @@
     } catch (e) { flash(playError(e), 'bad'); }
     render();
   }
+  // Volume: the preview player directly; Spotify via the in-browser player or the device (debounced).
+  let volTimer = null;
+  function applyVolume(fromSlider) {
+    audio.volume = Math.max(0, Math.min(1, (+S.volume) / 100));
+    if (!fromSlider || S.source !== 'spotify' || !SpotifyApi.isConnected()) return;
+    clearTimeout(volTimer);
+    volTimer = setTimeout(() => {
+      const inBrowser = S.spotifyOut === 'browser';
+      SpotifyApi.setVolume(+S.volume, inBrowser ? null : (S.deviceId || null), inBrowser).catch(() => {});
+    }, 250);
+  }
+
   async function stopPlayback() {
     clearTimeout(stopTimer);
     const was = ui.playing; ui.playing = false;
@@ -646,15 +784,15 @@
   }
   function scoresHTML() {
     const rec = Object.entries(S.records || {}).sort((a, b) => b[1].wins - a[1].wins || b[1].correct - a[1].correct);
-    const game = G ? [...G.players].sort((a, b) => (b.won || []).length - (a.won || []).length) : [];
+    const game = G ? [...G.players].sort(isPoints() ? (a, b) => (b.points || 0) - (a.points || 0) : (a, b) => (b.won || []).length - (a.won || []).length) : [];
     return `<div class="overlay" data-act="closeModal"><div class="modal wide" data-stop>
       ${G ? `<h2>This game</h2>
       <div class="scoregrid">${game.map(p => {
-        const n = G.decades.filter(d => p.cards[d]).length;
+        const pts = isPoints();
         return `<div class="scorecard" style="--c:${p.color}">
-          <div class="board-head"><span class="pname">${esc(p.name)}</span><span class="progress">${(p.won || []).length}<small> right</small></span></div>
-          <p class="muted small" style="margin:0 0 6px">${n}/${G.decades.length} decades · ${p.tokens} tokens</p>
-          <ol class="wonlist">${(p.won || []).map(w => `<li><span class="ychip" style="--d:${dVar(Math.min(2020, Math.max(1950, decadeOf(w.year))))}">${w.year}</span> ${esc(w.title)} <span class="muted">${esc(w.artist)}</span></li>`).join('') || '<li class="muted">No songs yet</li>'}</ol>
+          <div class="board-head"><span class="pname">${esc(p.name)}</span><span class="progress">${pts ? (p.points || 0) : (p.won || []).length}<small> ${pts ? 'pts' : 'right'}</small></span></div>
+          <p class="muted small" style="margin:0 0 6px">${pts ? `${perfects(p)} perfect · ${(p.won || []).length} songs scored` : `${nDone(p)}/${G.decades.length} decades${needN() > 1 ? ` (${nCards(p)} cards)` : ''} · ${p.tokens} tokens`}</p>
+          <ol class="wonlist">${(p.won || []).map(w => `<li>${chip(w)} ${esc(w.title)} <span class="muted">${esc(w.artist)}</span>${w.pts ? ` <b>+${w.pts}</b>` : w.half ? ' <span class="muted">½</span>' : ''}</li>`).join('') || '<li class="muted">No songs yet</li>'}</ol>
         </div>`;
       }).join('')}</div>` : ''}
       <h2 style="margin-top:18px">All-time</h2>
@@ -668,7 +806,7 @@
   function pastHTML() {
     const list = loadPast().reverse();
     return `<div class="overlay" data-act="closeModal"><div class="modal wide" data-stop>
-      <h2>Past songs (${list.length})</h2>
+      <h2>Past songs (<span id="past-n">${list.length}</span>)</h2>
       <p class="note">Songs that have already come up. While “Past songs” is unticked in setup, none of these will be drawn again. Remove a song to allow it again.</p>
       <div class="revlist">${list.slice(0, 400).map(x => `<div class="revrow"><span class="ychip" style="--d:${dVar(Math.min(2020, Math.max(1950, decadeOf(x.year))))}">${x.year}</span>
         <span style="flex:1"><b>${esc(x.title)}</b> <span class="muted">${esc(x.artist)}</span></span>
@@ -744,12 +882,31 @@
     return `<header class="topbar"><div class="topbar-inner">
       <a class="brand" href="./" data-act="home"><img class="brand-icon" src="icon.svg" alt="" width="30" height="30"><span>Needle Drop</span><span class="brand-sub">quiz</span></a>
       <span class="spacer"></span>${extra}
+      <button class="btn tiny ghost" data-act="history">History</button>
       <button class="btn tiny ghost" data-act="rules">How to play</button>
       <button class="icon-btn" data-act="theme" title="Light / dark" aria-label="Light / dark">${ICON_SUN}${ICON_MOON}</button>
     </div></header>`;
   }
 
   function rulesHTML() {
+    const gm = G ? (G.mode || 'cards') : S.mode;
+    if (gm !== 'cards') {
+      const songs = G ? G.pointSongs : +S.pointSongs;
+      const one = (G ? G.yearRule : S.yearRule) === 'one';
+      return `<div class="overlay" data-act="closeModal"><div class="modal" data-stop>
+      <h2>How to play: ${MODES[gm]}</h2>
+      <ol>
+        ${gm === 'turns' ? '<li><b>Take turns picking a decade.</b> The player whose turn it is picks, and a song from that decade plays.</li>' : '<li><b>A random song plays.</b> The screen only shows a spinning record. No peeking!</li>'}
+        <li><b>Everyone writes down</b> the artist, the title and the year on paper. No shouting!</li>
+        <li><b>Reveal</b>, and the host ticks what each player got right: <b>1 point each</b> for artist, title and ${one ? 'year (one year off still counts)' : 'the exact year'}. Nail all three for 3 points.</li>
+        <li>Some songs come with a <b>bonus question</b> worth 1 more point.</li>
+        <li><b>${songs ? `After ${songs} songs` : 'When you end the quiz'}</b>, most points wins.</li>
+      </ol>
+      <div class="close-row"><button class="btn primary" data-act="closeModal">Got it</button></div>
+    </div></div>`;
+    }
+    const need = G ? needN() : +S.need || 1;
+    const both = (G ? G.answerRule : S.answerRule) === 'both';
     const mode = G ? G.tokenMode : S.tokenMode;
     const cost = G ? G.wildCost : mode === 'request' ? +S.requestCost : +S.tokenCost;
     const n = G ? G.reqSongs : +S.requestSongs;
@@ -757,13 +914,15 @@
       <h2>How to play</h2>
       <ol>
         <li><b>The host presses “New song”.</b> The music plays but the screen only shows a spinning record. No peeking!</li>
-        <li><b>Everyone guesses.</b> First to shout the <b>artist or title</b> <i>and</i> the right <b>decade</b> wins the round. The host has the final say. Agree on house rules before you start!</li>
-        <li><b>Reveal</b>, and the host taps the winner. The card goes into that player's slot for its decade.</li>
-        <li><b>A correct answer earns a token</b> when it doesn't fill a new decade (you already have that decade, or it isn't in the game).</li>
+        <li><b>Everyone guesses.</b> First to shout the ${both ? '<b>artist and title</b>' : '<b>artist or title</b>'} <i>and</i> the right <b>decade</b> wins the round. The host has the final say.</li>
+        ${both ? '<li><b>Only got one of them?</b> Calling just the artist or just the title earns a token, and because you called first, nobody else can win that card.</li>' : ''}
+        <li><b>Reveal</b>, and the host taps the winner. The card goes into that player's slot for its decade${need > 1 ? `. You need <b>${need} cards</b> in a decade to complete it` : ''}.</li>
+        <li><b>A correct answer earns a token</b> when it doesn't add a card to an unfinished decade.</li>
+        ${(G ? G.bonusQ !== false : S.bonusQ) ? '<li>Some songs come with a <b>bonus question</b>: the first right answer earns a token.</li>' : ''}
         ${mode === 'request'
           ? `<li><b>Spend ${cost} tokens to request a decade:</b> the next ${n === 1 ? 'song comes' : n + ' songs come'} from a decade you still need. Everyone hears that decade, so it's a race to name the song. You still have to win it!</li>`
-          : cost ? `<li><b>Collect ${cost} tokens</b> to unlock any empty decade. Great for the decade you keep missing!</li>` : ''}
-        <li><b>First to fill every decade wins.</b></li>
+          : cost ? `<li><b>Collect ${cost} tokens</b> to ${need > 1 ? 'buy a card for any unfinished decade' : 'unlock any empty decade'}. Great for the decade you keep missing!</li>` : ''}
+        <li><b>First to complete every decade wins.</b></li>
       </ol>
       <p class="muted small">Keyboard for the host: <b>Enter</b> = new song / reveal / next, <b>Space</b> = play/pause, <b>U</b> = undo.</p>
       <div class="close-row"><button class="btn primary" data-act="closeModal">Got it</button></div>
@@ -829,8 +988,8 @@
     </div>`;
 
     return `${topbar()}<main class="main">
-      <div class="hero"><h1>Name the tune. <em>Collect the decades.</em></h1>
-        <p>A song plays, nobody sees what it is. First to name it and its decade claims the card. Fill a card for every decade to win.</p></div>
+      <div class="hero"><h1>Name the tune. <em>${S.mode === 'cards' ? 'Collect the decades.' : 'Score the points.'}</em></h1>
+        <p>${S.mode === 'cards' ? 'A song plays, nobody sees what it is. First to name it and its decade claims the card. Fill a card for every decade to win.' : 'A song plays, nobody sees what it is. Everyone writes down artist, title and year. One point for each one you get right.'}</p></div>
       <div class="setup-grid">
         <section class="card"><h2><span class="step">1</span>Players</h2>
           ${players}
@@ -869,12 +1028,35 @@
           </div>
           ${S.source === 'spotify' ? spotifyPanel : previewPanel}
         </section>
-        <section class="card"><h2><span class="step">4</span>Decades to collect</h2>
+        <section class="card"><h2><span class="step">4</span>Game mode</h2>
+          <div class="options">
+            ${radio('mode', 'cards', S.mode, 'Collect decades', 'First to call the song wins its card. Fill every decade to win.')}
+            ${radio('mode', 'points', S.mode, 'Points', 'Random songs. Everyone writes artist, title and year. 1 point each.')}
+            ${radio('mode', 'turns', S.mode, 'Pick a decade', 'Like Points, but players take turns choosing the decade.')}
+          </div>
+          <div class="field" style="margin-top:12px"><span>${S.mode === 'cards' ? 'Decades to collect' : 'Songs come from'}</span></div>
           <div class="chips">${chips}</div>
-          <p class="note">You need one card from each chosen decade to win. More decades = longer game (7 decades ≈ 45 min with 4 players).</p>
+          ${S.mode === 'cards'
+            ? `<label class="field" style="margin-top:10px"><span>Cards needed per decade</span><select data-field="need">
+                ${[1, 2, 3].map(v => `<option value="${v}" ${+S.need === v ? 'selected' : ''}>${v === 1 ? '1 card (about 45 min with 4 players)' : `${v} cards (a longer game)`}</option>`).join('')}</select></label>`
+            : `<div class="row" style="margin-top:10px">
+                <label class="field" style="flex:1"><span>Songs per game</span><select data-field="pointSongs">
+                  ${[10, 15, 20, 30, 40, 0].map(v => `<option value="${v}" ${+S.pointSongs === v ? 'selected' : ''}>${v ? v + ' songs' : 'Until we end it'}</option>`).join('')}</select></label>
+                <label class="field" style="flex:1"><span>Year point</span><select data-field="yearRule">
+                  <option value="exact" ${S.yearRule !== 'one' ? 'selected' : ''}>Exact year</option>
+                  <option value="one" ${S.yearRule === 'one' ? 'selected' : ''}>One year off counts</option></select></label></div>`}
         </section>
         <section class="card"><h2><span class="step">5</span>House rules</h2>
-          <p class="note" style="margin-top:-4px">A correct answer that doesn't fill a new decade earns a token. What are tokens for?</p>
+          <label class="field"><span>Same artist</span><select data-field="artistMax">
+            ${[1, 2, 3, 0].map(v => `<option value="${v}" ${+S.artistMax === v ? 'selected' : ''}>${v ? `Max ${v} song${v > 1 ? 's' : ''} per game` : 'No limit'}</option>`).join('')}</select></label>
+          <label class="check"><input type="checkbox" data-field="bonusQ" ${S.bonusQ ? 'checked' : ''}><span><b>Bonus questions</b> <span class="muted small">${TRIVIA.size} famous songs have a follow-up question</span></span></label>
+          ${S.mode !== 'cards' ? '' : `
+          <div class="field" style="margin-top:10px"><span>What counts as a correct answer?</span></div>
+          <div class="options">
+            ${radio('answerRule', 'either', S.answerRule, 'Artist or title', 'Either one, plus the right decade, wins the card.')}
+            ${radio('answerRule', 'both', S.answerRule, 'Artist and title', 'Both are needed for the card. Only one = a token, and nobody else can win that card.')}
+          </div>
+          <p class="note">A correct answer that doesn't add a card to an unfinished decade earns a token. What are tokens for?</p>
           <div class="options">
             ${radio('tokenMode', 'unlock', S.tokenMode, 'Unlock a decade', 'Spend tokens to fill any empty decade straight away.')}
             ${radio('tokenMode', 'request', S.tokenMode, 'Request a decade', 'Spend tokens so the next songs come from a decade you need. You still have to win them!')}
@@ -886,7 +1068,7 @@
                 <label class="field" style="flex:1"><span>Songs per request</span><select data-field="requestSongs">
                   ${[1, 2, 3, 5].map(v => `<option value="${v}" ${+S.requestSongs === v ? 'selected' : ''}>${v} song${v > 1 ? 's' : ''}</option>`).join('')}</select></label></div>`
             : `<label class="field"><span>Cost</span><select data-field="tokenCost">
-                ${[3, 4, 5, 6, 8, 0].map(v => `<option value="${v}" ${+S.tokenCost === v ? 'selected' : ''}>${v ? `${v} tokens unlock any empty decade` : 'Off (no unlocking)'}</option>`).join('')}</select></label>`}
+                ${[3, 4, 5, 6, 8, 0].map(v => `<option value="${v}" ${+S.tokenCost === v ? 'selected' : ''}>${v ? `${v} tokens ${+S.need > 1 ? 'buy a card for any decade' : 'unlock any empty decade'}` : 'Off (no unlocking)'}</option>`).join('')}</select></label>`}`}
         </section>
       </div>
       <div class="startbar">
@@ -895,6 +1077,41 @@
         ${Object.keys(S.records || {}).length ? '<button class="btn ghost" data-act="scores">All-time scores</button>' : ''}
       </div>
     </main>`;
+  }
+
+  function volHTML() {
+    if (qrMode()) return '';
+    return `<label class="vol" title="Volume"><span aria-hidden="true">${+S.volume ? '🔊' : '🔇'}</span><input type="range" min="0" max="100" step="5" value="${+S.volume}" data-field="volume" aria-label="Volume"></label>`;
+  }
+  function pickerHTML() {
+    const p = turnPlayer();
+    return `<div class="picker" style="--c:${p.color}"><h3><span class="dot" style="--c:${p.color}"></span>${esc(p.name)}, pick a decade</h3>
+      <div class="chips">${G.decades.map(d => `<button class="chip" style="--c:${dVar(d)}" data-act="pickDecade" data-d="${d}" ${ui.busy ? 'disabled' : ''}><b>${dLabel(d)}</b></button>`).join('')}</div></div>`;
+  }
+  function bonusHTML(r) {
+    if (!r.q) return '';
+    const [q, a] = r.q.q;
+    const pts = isPoints();
+    const given = r.q.by !== undefined;
+    return `<div class="bonus"><h3>Bonus question</h3><p class="bq">${esc(q)}</p>
+      ${r.q.open ? `<p class="ba">${esc(a)}</p>` : `<button class="btn tiny" data-act="bonusOpen">Show answer</button>`}
+      ${!pts && r.q.open ? `<div class="who">${G.players.map(p => `<button class="btn tiny pbtn" style="--c:${p.color}" data-act="bonusToken" data-p="${p.id}" aria-pressed="${r.q.by === p.id}" ${given ? 'disabled' : ''}>${esc(p.name)} +1 token</button>`).join('')}
+        <button class="btn tiny ghost" data-act="bonusToken" data-p="" ${given ? 'disabled' : ''}>Nobody</button></div>` : ''}
+      ${pts && r.q.open && !r.scored ? '<p class="muted small">Tick “Bonus” below for everyone who got it.</p>' : ''}</div>`;
+  }
+  function pointsHTML(r) {
+    const done = !!r.scored;
+    const cols = [['a', 'Artist'], ['t', 'Title'], ['y', G.yearRule === 'one' ? 'Year ±1' : 'Year'], ...(r.q ? [['b', 'Bonus']] : [])];
+    const rows = G.players.map(p => {
+      const x = (r.pts || {})[p.id] || {};
+      return `<tr><td class="pn"><span class="dot" style="--c:${p.color}"></span>${esc(p.name)}</td>
+        ${cols.map(([k, label]) => `<td><button class="tick" data-act="pt" data-p="${p.id}" data-k="${k}" aria-pressed="${!!x[k]}" ${done ? 'disabled' : ''} aria-label="${esc(p.name)}: ${label}">✓</button></td>`).join('')}
+        <td class="pts">${ptSum(x) ? '+' + ptSum(x) : ''}</td></tr>`;
+    }).join('');
+    const last = G.pointSongs && G.roundNo >= G.pointSongs;
+    return `<div class="award"><h3>${done ? 'Points saved' : 'Tick what each player wrote down right'}</h3>
+      <table class="ptable"><thead><tr><th></th>${cols.map(c => `<th>${c[1]}</th>`).join('')}<th></th></tr></thead><tbody>${rows}</tbody></table>
+      ${done ? '' : `<div class="main-action"><button class="btn primary" data-act="savePts">${last ? 'Save points and finish' : 'Save points'} <kbd>Enter</kbd></button></div>`}</div>`;
   }
 
   function stageHTML() {
@@ -917,7 +1134,8 @@
       const rq = st === 'playing' && r.req;
       card = `<div class="songcard back"><div class="q ${st === 'playing' ? '' : 'dim'}">?</div>
         <div class="cap">${st === 'loading' ? 'Shuffling…' : st === 'playing' ? 'Mystery track #' + G.roundNo : 'Ready'}</div>
-        ${rq ? `<span class="dbadge" style="--c:${dVar(rq.d)}">${dLabel(rq.d)}</span><div class="cap" style="margin-top:4px">Requested by ${esc((player(rq.by) || {}).name || '?')}</div>` : ''}</div>`;
+        ${rq ? `<span class="dbadge" style="--c:${dVar(rq.d)}">${dLabel(rq.d)}</span><div class="cap" style="margin-top:4px">Requested by ${esc((player(rq.by) || {}).name || '?')}</div>` : ''}
+        ${st === 'playing' && r.pick ? `<span class="dbadge" style="--c:${dVar(r.pick.d)}">${dLabel(r.pick.d)}</span><div class="cap" style="margin-top:4px">Picked by ${esc((player(r.pick.by) || {}).name || '?')}</div>` : ''}</div>`;
     }
     const deck = `<div class="deck"><div class="turntable ${spin}"><div class="vinyl"><div class="vinyl-label" style="--c:${revealed ? dVar(d) : 'var(--accent)'}"></div></div></div>${card}</div>`;
 
@@ -925,8 +1143,8 @@
     const link = shareUrl();
     const showQr = st === 'playing' && (qrMode() || ui.showQR) && link;
     if (st === 'idle') {
-      status = G.roundNo ? '' : 'Everyone ready? Eyes off the screen!';
-      main = `<button class="btn primary big" data-act="newSong">▶ New song <kbd>Enter</kbd></button>`;
+      status = G.roundNo ? '' : isPoints() ? 'Pens and paper ready? Eyes off the screen!' : 'Everyone ready? Eyes off the screen!';
+      main = G.mode === 'turns' ? pickerHTML() : `<button class="btn primary big" data-act="newSong">▶ New song <kbd>Enter</kbd></button>`;
     } else if (st === 'loading') {
       status = 'Finding a song…';
       main = `<button class="btn primary big" disabled>Shuffling…</button>`;
@@ -937,7 +1155,7 @@
           <button class="btn" data-act="replay">⟲ Replay</button>` : ''}
         <button class="btn" data-act="toggleQR" ${link ? '' : 'disabled'}>${showQr && !qrMode() ? 'Hide QR' : 'QR code'}</button>
         ${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener" title="${media && media.kind === 'spotify' ? 'Opens Spotify, which shows the title' : 'Opens a hidden player'}">↗ Link</a>` : ''}
-        <button class="btn ghost" data-act="skip" title="Skip this song without scoring">Skip</button>`;
+        <button class="btn ghost" data-act="skip" title="Skip this song without scoring">Skip</button>${volHTML()}`;
       main = `<button class="btn primary big" data-act="reveal">Reveal <kbd>Enter</kbd></button>`;
       if (showQr) {
         qr = `<div class="qr-box"><div class="qr">${qrSvg(link)}</div>
@@ -947,20 +1165,31 @@
       const done = r.winner !== undefined;
       status = '';
       controls = `<button class="btn" data-act="togglePlay">${ui.playing ? '❚❚ Pause' : '▶ Play'}</button>
-        ${done ? '' : '<button class="btn ghost" data-act="fixYear" title="Wrong year? Correct it before scoring">✎ Fix year</button>'}`;
-      const who = G.players.map(p => `<button class="btn pbtn" style="--c:${p.color}" data-act="award" data-p="${p.id}" aria-pressed="${r.winner === p.id}" ${done ? 'disabled' : ''}>${esc(p.name)}</button>`).join('');
+        ${done ? '' : '<button class="btn ghost" data-act="fixYear" title="Wrong year? Correct it before scoring">✎ Fix year</button>'}${volHTML()}`;
+      if (isPoints()) {
+        award = bonusHTML(r) + pointsHTML(r);
+        main = done && !G.over ? (G.mode === 'turns' ? pickerHTML() : `<button class="btn primary big" data-act="newSong">Next song ▶ <kbd>Enter</kbd></button>`) : '';
+      } else {
+      const both = G.answerRule === 'both';
+      const who = G.players.map(p => both
+        ? `<span class="pgroup"><button class="btn pbtn" style="--c:${p.color}" data-act="award" data-p="${p.id}" aria-pressed="${r.winner === p.id && !r.half}" ${done ? 'disabled' : ''}>${esc(p.name)}</button><button class="btn pbtn half" style="--c:${p.color}" data-act="award" data-p="${p.id}" data-half="1" aria-pressed="${r.winner === p.id && !!r.half}" title="Only the artist or only the title: a token, and nobody else can win this card" ${done ? 'disabled' : ''}>½</button></span>`
+        : `<button class="btn pbtn" style="--c:${p.color}" data-act="award" data-p="${p.id}" aria-pressed="${r.winner === p.id}" ${done ? 'disabled' : ''}>${esc(p.name)}</button>`).join('');
       let result = '';
       if (done) {
         const p = r.winner && player(r.winner);
-        result = r.result === 'filled' ? `<div class="result big-win" style="--c:${p.color}">${esc(p.name)} fills the ${dLabel(d)}!</div>`
+        result = r.result === 'filled' ? `<div class="result big-win" style="--c:${p.color}">${esc(p.name)} ${needN() > 1 ? 'completes' : 'fills'} the ${dLabel(d)}!</div>`
+          : r.result === 'partial' ? `<div class="result big-win" style="--c:${p.color}">${esc(p.name)} gets a ${dLabel(d)} card: ${cardsOf(p, d).length} of ${needN()}.</div>`
+          : r.result === 'half' ? `<div class="result" style="--c:${p.color}">${esc(p.name)} got half: +1 token. Nobody else can win this card.</div>`
           : r.result === 'dupe' ? `<div class="result" style="--c:${p.color}">${esc(p.name)} already had the ${dLabel(d)}, so just +1 token.</div>`
           : r.result === 'outside' ? `<div class="result" style="--c:${p.color}">The ${dLabel(d)} aren't in this game: ${esc(p.name)} gets +1 token.</div>`
           : `<div class="result">Nobody gets this one.</div>`;
       }
-      award = `<div class="award"><h3>Who won the card?</h3>
+      award = bonusHTML(r) + `<div class="award"><h3>${both ? 'Who called artist and title first?' : 'Who won the card?'}</h3>
+        ${both && !done ? '<p class="muted small" style="margin:-4px 0 8px">½ = called only one of them first: a token, and the card is gone.</p>' : ''}
         <div class="who">${who}<button class="btn ghost" data-act="award" data-p="" ${done ? 'disabled' : ''}>Nobody</button></div>
         ${result}</div>`;
       main = done && !G.over ? `<button class="btn primary big" data-act="newSong">Next song ▶ <kbd>Enter</kbd></button>` : '';
+      }
     }
     return `<section class="stage card">${deck}
       <div class="stage-status">${status}</div>
@@ -972,55 +1201,96 @@
     </section>`;
   }
 
-  function boardsHTML() {
-    const r = G.round;
-    const target = r && r.status === 'revealed' ? decadeOf(r.song.year) : null;
-    const best = Math.max(...G.players.map(p => Object.keys(p.cards).length));
+  function pointBoardsHTML() {
+    const best = Math.max(...G.players.map(p => p.points || 0));
+    const next = G.mode === 'turns' && !G.over ? turnPlayer().id : null;
     return `<section class="boards ${G.players.length > 4 ? 'many' : ''}">${G.players.map(p => {
-      const n = G.decades.filter(d => p.cards[d]).length;
-      const picking = ui.wildFor === p.id;
-      const slots = G.decades.map(d => {
-        const c = p.cards[d];
-        const isNew = ui.newSlot === p.id + d ? ' new' : '';
-        if (c && c.wild) return `<div class="slot wild${isNew}" style="--d:${dVar(d)}" title="Unlocked with tokens"><b>★</b>${dLabel(d)}</div>`;
-        if (c) return `<div class="slot filled${isNew}" style="--d:${dVar(d)}" title="${esc(c.artist)} – ${esc(c.title)} (${c.year})"><b>${c.year}</b><span>${esc(c.title)}</span></div>`;
-        if (picking) return `<button class="slot pick" style="--d:${dVar(d)}" data-act="placeWild" data-p="${p.id}" data-d="${d}"><span class="dl">${dLabel(d)}</span>${G.tokenMode === 'request' ? 'Request' : 'Unlock ★'}</button>`;
-        return `<div class="slot${target === d ? ' target' : ''}" style="--d:${dVar(d)}"><span class="dl">${dLabel(d)}</span></div>`;
-      }).join('');
-      const coins = (p.tokens ? Array.from({ length: Math.min(p.tokens, 10) }, () => '<span class="coin"></span>').join('') : '')
-        + `<span class="${p.tokens ? '' : 'muted '}small">&nbsp;${p.tokens}${G.wildCost ? ` / ${G.wildCost}` : ''} tokens</span>`;
-      const canWild = G.wildCost && p.tokens >= G.wildCost && n < G.decades.length && !G.over;
-      return `<div class="board ${n === best && n > 0 ? 'leader' : ''}" style="--c:${p.color}">
-        <div class="board-head"><span class="pname">${esc(p.name)}</span>${n === best && n > 0 ? '<span class="crown" title="Leading">♛</span>' : ''}
-          <span class="progress">${n}<small> / ${G.decades.length}</small></span></div>
-        <div class="bar"><i style="width:${(100 * n) / G.decades.length}%"></i></div>
-        <div class="slots" style="--n:${G.decades.length}">${slots}</div>
-        ${(p.won || []).length ? `<div class="wonrow" title="Songs ${esc(p.name)} got right">${[...p.won].sort((a, b) => a.year - b.year).map(w => `<span class="ychip" style="--d:${dVar(decadeOf(w.year) > 2020 ? 2020 : decadeOf(w.year) < 1950 ? 1950 : decadeOf(w.year))}" title="${esc(w.title)} – ${esc(w.artist)}">${w.year}</span>`).join('')}<span class="muted small">&nbsp;${p.won.length} right</span></div>` : ''}
-        <div class="board-foot"><span class="coins" title="Tokens">${coins}</span>
-          ${G.wildCost ? `<button class="btn tiny ${picking ? 'primary' : ''}" data-act="wild" data-p="${p.id}" ${canWild || picking ? '' : 'disabled'}>${picking ? 'Cancel' : G.tokenMode === 'request' ? `♪ Request a decade (${G.wildCost})` : `★ Unlock a decade (${G.wildCost})`}</button>` : ''}</div>
+      const lead = best > 0 && (p.points || 0) === best;
+      return `<div class="board ${lead ? 'leader' : ''}" style="--c:${p.color}">
+        <div class="board-head"><span class="pname">${esc(p.name)}</span>${lead ? '<span class="crown" title="Leading">♛</span>' : ''}
+          ${next === p.id ? '<span class="pill turn">picks next</span>' : ''}
+          <span class="progress">${p.points || 0}<small> pts</small></span></div>
+        ${(p.won || []).length ? `<div class="wonrow">${(p.won || []).map(w => chip(w, `<sup>${w.pts}</sup>`)).join('')}<span class="muted small">&nbsp;${perfects(p)} perfect</span></div>` : '<p class="muted small" style="margin:8px 0 0">No points yet</p>'}
       </div>`;
     }).join('')}</section>`;
   }
 
-  function winnerHTML() {
-    const w = G.over.id ? player(G.over.id) : null;
-    const nDec = p => G.decades.filter(d => p.cards[d]).length;
-    const rank = [...G.players].sort((a, b) => nDec(b) - nDec(a) || (b.won || []).length - (a.won || []).length);
+  function boardsHTML() {
+    if (isPoints()) return pointBoardsHTML();
+    const r = G.round;
+    const target = r && r.status === 'revealed' ? decadeOf(r.song.year) : null;
+    const N = needN();
+    const best = Math.max(...G.players.map(p => nCards(p)));
+    return `<section class="boards ${G.players.length > 4 ? 'many' : ''}">${G.players.map(p => {
+      const n = nDone(p);
+      const picking = ui.wildFor === p.id;
+      const slots = G.decades.map(d => {
+        const cs = cardsOf(p, d), k = cs.length;
+        const last = [...cs].reverse().find(c => !c.wild);
+        const pips = N > 1 ? `<i class="pips">${Array.from({ length: N }, (_, i) => `<i class="${i < k ? 'on' : ''}"></i>`).join('')}</i>` : '';
+        const tip = esc(cs.map(c => c.wild ? '★ bought with tokens' : `${c.artist} – ${c.title} (${c.year})`).join('\n'));
+        const isNew = ui.newSlot === p.id + d ? ' new' : '';
+        if (k >= N && !last) return `<div class="slot wild${isNew}" style="--d:${dVar(d)}" title="Unlocked with tokens"><b>★</b>${dLabel(d)}${pips}</div>`;
+        if (k >= N) return `<div class="slot filled${isNew}" style="--d:${dVar(d)}" title="${tip}"><b>${last.year}</b><span>${esc(last.title)}</span>${pips}</div>`;
+        if (picking) return `<button class="slot pick" style="--d:${dVar(d)}" data-act="placeWild" data-p="${p.id}" data-d="${d}"><span class="dl">${dLabel(d)}</span>${G.tokenMode === 'request' ? 'Request' : N > 1 ? '+1 card' : 'Unlock ★'}${pips}</button>`;
+        if (k) return `<div class="slot partial${isNew}${target === d ? ' target' : ''}" style="--d:${dVar(d)}" title="${tip}"><span class="dl">${dLabel(d)}</span>${pips}</div>`;
+        return `<div class="slot${target === d ? ' target' : ''}" style="--d:${dVar(d)}"><span class="dl">${dLabel(d)}</span>${pips}</div>`;
+      }).join('');
+      const coins = (p.tokens ? Array.from({ length: Math.min(p.tokens, 10) }, () => '<span class="coin"></span>').join('') : '')
+        + `<span class="${p.tokens ? '' : 'muted '}small">&nbsp;${p.tokens}${G.wildCost ? ` / ${G.wildCost}` : ''} tokens</span>`;
+      const canWild = G.wildCost && p.tokens >= G.wildCost && n < G.decades.length && !G.over;
+      const wildLabel = G.tokenMode === 'request' ? `♪ Request a decade (${G.wildCost})` : N > 1 ? `★ Buy a card (${G.wildCost})` : `★ Unlock a decade (${G.wildCost})`;
+      const lead = best > 0 && nCards(p) === best;
+      return `<div class="board ${lead ? 'leader' : ''}" style="--c:${p.color}">
+        <div class="board-head"><span class="pname">${esc(p.name)}</span>${lead ? '<span class="crown" title="Leading">♛</span>' : ''}
+          <span class="progress">${n}<small> / ${G.decades.length}</small></span></div>
+        <div class="bar"><i style="width:${(100 * nCards(p)) / (N * G.decades.length)}%"></i></div>
+        <div class="slots" style="--n:${G.decades.length}">${slots}</div>
+        ${(p.won || []).length ? `<div class="wonrow" title="Songs ${esc(p.name)} got right">${[...p.won].sort((a, b) => a.year - b.year).map(w => chip(w)).join('')}<span class="muted small">&nbsp;${p.won.length} right</span></div>` : ''}
+        <div class="board-foot"><span class="coins" title="Tokens">${coins}</span>
+          ${G.wildCost ? `<button class="btn tiny ${picking ? 'primary' : ''}" data-act="wild" data-p="${p.id}" ${canWild || picking ? '' : 'disabled'}>${picking ? 'Cancel' : wildLabel}</button>` : ''}</div>
+      </div>`;
+    }).join('')}</section>`;
+  }
+
+  function rankSnap(sn) {
+    const perf = p => p.won.filter(w => w.perfect).length;
+    return [...sn.players].sort(sn.mode === 'cards'
+      ? (a, b) => b.done - a.done || b.cards - a.cards || b.won.length - a.won.length
+      : (a, b) => b.points - a.points || perf(b) - perf(a));
+  }
+  function finalRowsHTML(sn) {
     const medal = ['🥇', '🥈', '🥉'];
-    const rows = rank.map((p, i) => `<div class="finalrow" style="--c:${p.color}">
+    const pts = sn.mode !== 'cards';
+    return `<div class="finallist">${rankSnap(sn).map((p, i) => `<div class="finalrow" style="--c:${p.color}">
         <span class="place">${medal[i] || i + 1}</span>
         <span class="fname">${esc(p.name)}</span>
-        <span class="fstat"><b>${nDec(p)}</b>/${G.decades.length}<small>decades</small></span>
-        <span class="fstat"><b>${(p.won || []).length}</b><small>right</small></span>
-        <span class="fstat"><b>${p.tokens}</b><small>tokens</small></span>
-        ${(p.won || []).length ? `<div class="wonrow">${[...p.won].sort((a, b) => a.year - b.year).map(x => `<span class="ychip" style="--d:${dVar(Math.min(2020, Math.max(1950, decadeOf(x.year))))}" title="${esc(x.title)} – ${esc(x.artist)}">${x.year}</span>`).join('')}</div>` : ''}
-      </div>`).join('');
+        ${pts
+          ? `<span class="fstat"><b>${p.points}</b><small>points</small></span>
+             <span class="fstat"><b>${p.won.filter(w => w.perfect).length}</b><small>perfect</small></span>
+             <span class="fstat"><b>${p.won.length}</b><small>scored</small></span>`
+          : `<span class="fstat"><b>${p.done}</b>/${sn.decades}<small>decades</small></span>
+             <span class="fstat"><b>${p.won.length}</b><small>right</small></span>
+             <span class="fstat"><b>${p.tokens}</b><small>tokens</small></span>`}
+        ${p.won.length ? `<div class="wonrow">${[...p.won].sort((a, b) => a.year - b.year).map(w => chip(w, pts ? `<sup>${w.pts}</sup>` : '')).join('')}</div>` : ''}
+      </div>`).join('')}</div>`;
+  }
+  function songListHTML(sn) {
+    if (!sn.songs.length) return '';
+    return `<details class="help"><summary>Songs played (${sn.songs.length})</summary>
+      <ol class="songlist">${sn.songs.map(x => `<li>${chip(x)} <b>${esc(x.title)}</b> <span class="muted">${esc(x.artist)}</span>
+        <span class="who-got">${x.who.length ? x.who.map(w => esc(w.name) + (w.pts ? ` +${w.pts}` : w.half ? ' ½' : '')).join(', ') : '<span class="muted">nobody</span>'}</span></li>`).join('')}</ol></details>`;
+  }
+  function winnerHTML() {
+    const sn = snapshot();
+    const w = G.over.id ? player(G.over.id) : null;
     const title = w ? `${esc(w.name)} wins!` : 'It is a tie!';
-    const sub = G.over.ended ? `Quiz ended after ${G.roundNo} songs.` : `Every decade collected after ${G.roundNo} songs.`;
+    const sub = isPoints() ? `${G.roundNo} songs played.` : G.over.ended ? `Quiz ended after ${G.roundNo} songs.` : `Every decade collected after ${G.roundNo} songs.`;
     return `<div class="overlay"><div class="modal winner wide" style="--c:${w ? w.color : 'var(--accent)'}">
       <div class="trophy">🏆</div><h2>${title}</h2>
       <p class="muted">${sub}</p>
-      <div class="finallist">${rows}</div>
+      ${finalRowsHTML(sn)}
+      ${songListHTML(sn)}
       <div class="close-row" style="justify-content:center">
         <button class="btn" data-act="undo">${G.over.ended ? 'Keep playing' : 'Undo'}</button>
         <button class="btn" data-act="rematch">Rematch</button>
@@ -1028,8 +1298,37 @@
     </div></div>`;
   }
 
+  const fmtDate = t => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  function historyHTML() {
+    const h = loadHist();
+    const sel = ui.modal.id && h.find(x => x.id === ui.modal.id);
+    if (sel) {
+      const w = sel.players.find(p => p.name === sel.winner);
+      return `<div class="overlay" data-act="closeModal"><div class="modal wide winner" data-stop style="--c:${w ? w.color : 'var(--accent)'}">
+        <h2>${sel.winner ? `${esc(sel.winner)} won` : 'A tie'}</h2>
+        <p class="muted">${fmtDate(sel.at)} · ${MODES[sel.mode] || ''}${sel.mode === 'cards' && sel.need > 1 ? ` (${sel.need} cards per decade)` : ''} · ${sel.rounds} songs · ${sel.players.length} players</p>
+        ${finalRowsHTML(sel)}
+        ${songListHTML(sel)}
+        <div class="close-row"><button class="btn ghost danger" data-act="histDel" data-id="${esc(sel.id)}">Delete</button>
+          <button class="btn" data-act="histBack">◀ All games</button><button class="btn primary" data-act="closeModal">Close</button></div>
+      </div></div>`;
+    }
+    const rows = [...h].reverse().map(x => `<button class="histrow" data-act="histOpen" data-id="${esc(x.id)}">
+        <span class="hdate">${fmtDate(x.at)}</span>
+        <span class="hmode muted small">${MODES[x.mode] || ''}</span>
+        <span class="hplayers"><b>${x.players.length} players</b> <span class="muted small">${esc(x.players.map(p => p.name).join(', '))}</span></span>
+        <span class="hsongs">${x.rounds} songs</span>
+        <span class="hwin">${x.winner ? '🏆 ' + esc(x.winner) : 'Tie'}</span></button>`).join('');
+    return `<div class="overlay" data-act="closeModal"><div class="modal wide" data-stop>
+      <h2>History</h2>
+      ${rows ? `<p class="note">Finished games, newest first. Click one for the full scoreboard.</p><div class="histlist">${rows}</div>`
+        : '<p class="note">Finished games show up here. A game counts as finished when someone wins or you press End quiz.</p>'}
+      <div class="close-row"><button class="btn primary" data-act="closeModal">Close</button></div>
+    </div></div>`;
+  }
+
   function gameHTML() {
-    const extra = `<span class="pill">Song ${G.roundNo}</span>
+    const extra = `<span class="pill">Song ${G.roundNo}${isPoints() && G.pointSongs ? ' / ' + G.pointSongs : ''}</span>
       <button class="btn tiny" data-act="scores">Scores</button>
       <button class="btn tiny" data-act="undo" ${undoStack.length ? '' : 'disabled'} title="Undo (U)">↶ Undo</button>
       <button class="btn tiny ghost" data-act="toSetup">Setup</button>
@@ -1046,11 +1345,16 @@
 
   function render() {
     const app = $('#app');
+    deckMemo = {};
+    try { renderInner(app); } finally { deckMemo = null; }
+  }
+  function renderInner(app) {
     app.innerHTML = (ui.screen === 'setup' || !G ? setupHTML() : gameHTML())
       + (ui.modal === 'rules' ? rulesHTML()
         : ui.modal && ui.modal.type === 'review' ? reviewHTML()
         : ui.modal && ui.modal.type === 'scores' ? scoresHTML()
-        : ui.modal && ui.modal.type === 'past' ? pastHTML() : '');
+        : ui.modal && ui.modal.type === 'past' ? pastHTML()
+        : ui.modal && ui.modal.type === 'history' ? historyHTML() : '');
     ui.justRevealed = false;
   }
 
@@ -1108,17 +1412,37 @@
       case 'scores': ui.modal = { type: 'scores' }; render(); break;
       case 'endQuiz': endQuiz(); break;
       case 'pastView': ui.modal = { type: 'past' }; render(); break;
-      case 'pastRm': savePast(loadPast().filter(x => x.k !== el.dataset.k)); render(); break;
+      case 'pastRm': {   // update the popup in place instead of redrawing the whole page
+        const left = loadPast().filter(x => x.k !== el.dataset.k);
+        savePast(left);
+        const row = el.closest('.revrow'); if (row) row.remove();
+        const n = document.getElementById('past-n'); if (n) n.textContent = left.length;
+        break;
+      }
       case 'pastClear': if (confirm('Clear the whole Past songs list? All those songs can come up again.')) { savePast([]); render(); } break;
       case 'resetRecords': if (confirm('Reset all-time stats for every player?')) { S.records = {}; saveS(); render(); } break;
       case 'rematch': startGame(true); break;
       case 'newSong': await newSong(); break;
-      case 'skip': if (G.round && G.round.song) log(`Skipped “${G.round.song.title}”`); await newSong(); break;
+      case 'skip': {
+        const pick = G.round && G.round.pick;
+        if (G.round && G.round.song) log(`Skipped “${G.round.song.title}”`);
+        if (G.mode === 'turns' && pick) await newSong(pick.d); else await newSong();
+        break;
+      }
       case 'reveal': reveal(); break;
       case 'togglePlay': ui.playing ? await pausePlayback() : await resumePlayback(); break;
       case 'replay': await startPlayback(); break;
       case 'toggleQR': ui.showQR = !ui.showQR; render(); break;
-      case 'award': award(pid || null); break;
+      case 'award': award(pid || null, !!el.dataset.half); break;
+      case 'pt': togglePt(pid, el.dataset.k); break;
+      case 'savePts': savePoints(); break;
+      case 'pickDecade': await newSong(+el.dataset.d); break;
+      case 'bonusOpen': if (G.round && G.round.q) { G.round.q.open = true; saveG(); render(); } break;
+      case 'bonusToken': bonusToken(pid || null); break;
+      case 'history': ui.modal = { type: 'history' }; render(); break;
+      case 'histOpen': ui.modal = { type: 'history', id: el.dataset.id }; render(); break;
+      case 'histBack': ui.modal = { type: 'history' }; render(); break;
+      case 'histDel': if (confirm('Delete this game from History?')) { saveHist(loadHist().filter(x => x.id !== el.dataset.id)); ui.modal = { type: 'history' }; render(); } break;
       case 'wild': ui.wildFor = ui.wildFor === pid ? null : pid; render(); break;
       case 'placeWild': placeWild(pid, +el.dataset.d); break;
       case 'undo': undo(); break;
@@ -1130,6 +1454,12 @@
     if (!f) return;
     const t = e.target;
     if (f === 'player') { S.players[+t.dataset.i] = t.value; saveS(); return; }
+    if (f === 'volume') {
+      S.volume = +t.value; applyVolume(true);
+      const ic = t.previousElementSibling; if (ic) ic.textContent = S.volume ? '🔊' : '🔇';
+      clearTimeout(window.__vs); window.__vs = setTimeout(saveS, 400);
+      return;
+    }
     if (f === 'revQ') {
       ui.modal.q = t.value; const pos = t.selectionStart; render();
       const n = $('#rev-q'); if (n) { n.focus(); n.setSelectionRange(pos, pos); }
@@ -1139,7 +1469,7 @@
   });
   document.addEventListener('change', e => {
     const f = e.target.dataset && e.target.dataset.field;
-    if (!f || f === 'player' || f === 'revQ') return;
+    if (!f || f === 'player' || f === 'revQ' || f === 'volume') return;
     const t = e.target;
     if (f === 'revYear') {
       const l = S.lists.find(x => x.id === ui.modal.id); const x = l && l.songs[+t.dataset.i];
@@ -1166,6 +1496,8 @@
     if (e.key === 'Enter') {
       e.preventDefault();
       if (G.over) return;
+      if (st === 'revealed' && isPoints() && !G.round.scored) { savePoints(); return; }
+      if (G.mode === 'turns' && st !== 'playing') return;
       if (st === 'idle' || (st === 'revealed' && G.round.winner !== undefined)) newSong();
       else if (st === 'playing') reveal();
     } else if (e.key === ' ') {
@@ -1197,6 +1529,7 @@
   // ---------- start ----------
   (async () => {
     if (G && G.round && G.round.status === 'loading') G.round = null;
+    applyVolume(false);
     render();
     try {
       if (await SpotifyApi.handleRedirect()) { S.source = 'spotify'; saveS(); flash('Spotify connected!', 'ok'); ui.screen = 'setup'; }

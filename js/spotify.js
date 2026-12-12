@@ -242,12 +242,12 @@ window.SpotifyApi = (() => {
 
   // In-browser player (Web Playback SDK). Needs Premium; may be unavailable for some developer apps.
   let player = null;
-  function initPlayer(name) {
+  function initPlayer(name, volume) {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('The in-browser Spotify player did not start. Pick "A Spotify device" instead.')), 15000);
       const fail = msg => e => { clearTimeout(timer); reject(new Error(msg + (e && e.message ? ': ' + e.message : ''))); };
       const create = () => {
-        player = new window.Spotify.Player({ name, getOAuthToken: cb => accessToken().then(cb), volume: 0.85 });
+        player = new window.Spotify.Player({ name, getOAuthToken: cb => accessToken().then(cb), volume: volume == null ? 0.7 : volume });
         player.addListener('ready', ({ device_id }) => { clearTimeout(timer); resolve(device_id); });
         player.addListener('initialization_error', fail('This browser cannot run the Spotify player'));
         player.addListener('authentication_error', fail('Spotify login problem'));
@@ -262,10 +262,15 @@ window.SpotifyApi = (() => {
       document.head.appendChild(s);
     });
   }
+  async function setVolume(pct, deviceId, inBrowser) {
+    if (inBrowser && player) return player.setVolume(Math.max(0, Math.min(1, pct / 100)));
+    const qs = `?volume_percent=${Math.round(pct)}` + (deviceId ? '&device_id=' + encodeURIComponent(deviceId) : '');
+    await api('/me/player/volume' + qs, { method: 'PUT' });
+  }
   const activate = () => { try { player && player.activateElement && player.activateElement(); } catch { /* ignore */ } };
 
   return {
     redirectUri, clientId, setClientId, isConnected, login, handleRedirect, logout, me,
-    search, devices, pickDevice, transfer, play, pause, resume, myPlaylists, playlist, earliestYear, initPlayer, activate,
+    search, devices, pickDevice, transfer, play, pause, setVolume, resume, myPlaylists, playlist, earliestYear, initPlayer, activate,
   };
 })();

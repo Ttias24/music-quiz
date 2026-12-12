@@ -263,15 +263,15 @@ details.help li { margin: 4px 0; }
 .log li span.n { color: var(--muted); min-width: 2.2em; font-variant-numeric: tabular-nums; }
 
 /* Overlays */
-.overlay { position: fixed; inset: 0; z-index: 40; background: rgba(5, 6, 12, .72); display: grid; place-items: center; padding: 16px; backdrop-filter: blur(3px); }
-.modal { background: var(--surface); border: 1px solid var(--line); max-width: 620px; width: 100%; max-height: 90vh; overflow: auto; padding: 22px; box-shadow: 0 20px 60px var(--shadow); }
+.overlay { position: fixed; inset: 0; z-index: 40; background: rgba(5, 6, 12, .82); display: grid; place-items: center; padding: 16px; }
+.modal { background: var(--surface); border: 1px solid var(--line); max-width: 620px; width: 100%; max-height: 90vh; overflow: auto; overscroll-behavior: contain; padding: 22px; box-shadow: 0 20px 60px var(--shadow); }
 .modal h2 { margin-bottom: 10px; }
 .modal ol { padding-left: 22px; }
 .modal li { margin: 7px 0; }
 .modal .close-row { display: flex; justify-content: flex-end; margin-top: 12px; gap: 8px; }
 .modal.wide { max-width: 760px; }
-.revlist { margin-top: 10px; max-height: 55vh; overflow: auto; border-top: 1px solid var(--line); }
-.revrow { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); }
+.revlist { margin-top: 10px; max-height: 55vh; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); contain: content; }
+.revrow { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); content-visibility: auto; contain-intrinsic-size: auto 38px; }
 .revrow input { width: 84px; flex: none; }
 .winner { text-align: center; border-top: 6px solid var(--c); }
 .winner .trophy { font-size: 4rem; line-height: 1; }
@@ -305,3 +305,56 @@ details.help li { margin: 4px 0; }
 .finalrow .fstat small { display: block; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em; }
 .finalrow .wonrow { grid-column: 2 / -1; margin-top: 2px; }
 @media (max-width: 520px) { .finalrow { grid-template-columns: 30px 1fr repeat(3, auto); gap: 4px 8px; } }
+
+/* Cards per decade */
+.slot { position: relative; }
+.slot .pips { display: flex; gap: 3px; margin-top: 4px; }
+.slot .pips i { width: 7px; height: 7px; border-radius: 50%; border: 1px solid currentColor; opacity: .7; }
+.slot .pips i.on { background: currentColor; opacity: 1; }
+.slot.partial { border-style: solid; border-color: var(--d); background: color-mix(in srgb, var(--d) 14%, transparent); color: var(--text); cursor: help; }
+.slot.partial .pips i.on { background: var(--d); border-color: var(--d); }
+.slot.filled .pips i, .slot.wild .pips i { border-color: #111; }
+.slot.filled .pips i.on, .slot.wild .pips i.on { background: #111; }
+
+/* Artist + title rule */
+.pgroup { display: inline-flex; }
+.pgroup .pbtn.half { border-left-width: 1px; padding-left: 10px; padding-right: 10px; margin-left: -1px; }
+.ychip.half { background: repeating-linear-gradient(45deg, var(--d) 0 4px, color-mix(in srgb, var(--d) 55%, transparent) 4px 8px); }
+.ychip sup { font-size: .7em; margin-left: 1px; }
+
+/* Points modes */
+.ptable { width: 100%; border-collapse: collapse; margin-top: 4px; }
+.ptable th { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; padding: 4px; text-align: center; }
+.ptable td { padding: 4px; text-align: center; border-top: 1px solid var(--line); }
+.ptable td.pn { text-align: left; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.ptable td.pts { font-weight: 700; color: var(--good); min-width: 2.5em; }
+.tick { width: 40px; height: 34px; font: inherit; font-size: 1.1rem; background: var(--surface-2); border: 1px solid var(--line); color: transparent; cursor: pointer; }
+.tick:hover:not(:disabled) { border-color: var(--good); color: color-mix(in srgb, var(--good) 40%, transparent); }
+.tick[aria-pressed="true"] { background: var(--good); border-color: var(--good); color: #111; }
+.tick:disabled { cursor: default; }
+.picker { margin: 4px 0 6px; }
+.picker h3 { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: var(--fs-md); margin-bottom: 10px; }
+.picker .chips { justify-content: center; }
+.pill.turn { background: color-mix(in srgb, var(--c) 30%, var(--surface-2)); border-color: var(--c); font-size: var(--fs-xs); padding: 2px 8px; }
+
+/* Bonus question */
+.bonus { margin: 4px 0 14px; padding: 12px 14px; border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); text-align: left; }
+.bonus h3 { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .05em; color: var(--warn); margin-bottom: 4px; }
+.bonus .bq { margin: 0 0 8px; font-weight: 600; }
+.bonus .ba { margin: 0 0 8px; font-family: var(--font-cond); font-size: 1.2rem; font-weight: 700; }
+.bonus .who { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Volume */
+.vol { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; }
+.vol input { width: 110px; accent-color: var(--accent); }
+
+/* History */
+.histlist { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.histrow { display: grid; grid-template-columns: 150px 110px 1fr auto auto; gap: 12px; align-items: center; padding: 10px 8px; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.histrow:hover { background: var(--surface-2); }
+.histrow .hsongs { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
+.histrow .hwin { font-weight: 700; white-space: nowrap; }
+@media (max-width: 640px) { .histrow { grid-template-columns: 1fr auto; gap: 4px 12px; } .histrow .hmode { display: none; } .histrow .hwin { order: 1; } .histrow .hdate { order: 0; } .histrow .hplayers { order: 2; grid-column: 1 / -1; } .histrow .hsongs { order: 3; grid-column: 1 / -1; } }
+.songlist { padding-left: 26px; max-height: 40vh; overflow: auto; }
+.songlist li { margin: 4px 0; font-size: var(--fs-sm); }
+.songlist .who-got { float: right; color: var(--good); font-weight: 600; }

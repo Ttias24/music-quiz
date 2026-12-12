@@ -23,6 +23,7 @@ css/                Styles (fonts.css = self-hosted Barlow)
 js/app.js           Game logic and screens
 js/songs.js         Built-in deck, ~990 international hits: [year, artist, title] – edit freely
 js/songs-se.js      Built-in Swedish deck ("Svenska hits" in setup), ~150 songs
+js/trivia.js        Bonus questions after the reveal, keyed by "Artist|Title" – add your own
 js/preview.js       30-second previews from Apple Music / Deezer (no login)
 js/spotify.js       Spotify login (PKCE), search, playback, playlists
 js/years.js         Finds each song's first-release year (MusicBrainz + Spotify)
@@ -31,7 +32,20 @@ js/vendor/qrcode.js QR code generator (MIT, Kazuhiko Arase)
 fonts/              Barlow + Barlow Condensed (SIL Open Font License)
 ```
 
-## Ways to play
+## Game modes
+
+- **Collect decades**: first to call the song (and its decade) wins the card. Fill every decade to win.
+  House rules: 1–3 cards needed per decade, and whether artist *or* title is enough, or *both* are needed
+  (calling only one first earns a token, and nobody else can win that card).
+- **Points**: random songs, everyone writes down artist, title and year. 1 point each (3 for all of them),
+  the year counted exactly or ±1. Set 10–40 songs or play until you press End quiz.
+- **Pick a decade**: like Points, but the players take turns choosing the decade of the next song.
+
+In every mode: max 1–3 songs by the same artist per game (default 2), and optional **bonus questions** for about
+120 famous songs (a token in Collect, a point in the points modes). **History** lists every finished game;
+click one for its full scoreboard and song list.
+
+## Where the music plays
 
 | Music source | Where it plays | Spoiler-free? |
 |---|---|---|
