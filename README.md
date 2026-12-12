@@ -23,7 +23,7 @@ css/                Styles (fonts.css = self-hosted Barlow)
 js/app.js           Game logic and screens
 js/songs.js         Built-in deck, ~1000 international hits (2020s lean on radio hits, not TikTok): [year, artist, title] – edit freely
 js/songs-se.js      Built-in Swedish deck ("Svenska hits" in setup), ~150 songs
-js/songs-genres.js  Genre decks: Hard rock, Alt rock, Metal, Punk rock (tick them in setup → Songs)
+js/songs-genres.js  Genre decks, ~300 songs each: Hard rock, Alt rock, Metal, Punk rock (tick them in setup → Songs)
 js/trivia.js        Bonus questions after the reveal, keyed by "Artist|Title" – add your own
 js/preview.js       30-second previews from Apple Music / Deezer (no login)
 js/spotify.js       Spotify login (PKCE), search, playback, playlists
@@ -54,6 +54,8 @@ In setup → Players, press **Online**. You become the host: type your name and 
 They open it, type a name and they're in. Each player's browser plays the song itself (30-second previews), so
 nobody hears a delayed stream. Whoever knows the song presses **Space** (or taps BUZZ): the song stops for everyone
 and their name pops up. Wrong? The host presses "Wrong, keep playing" and that player is locked out for the round.
+Nobody likes the song? Players tap **Vote to skip**: once 75% of the players in the room vote, it's skipped
+(the host can always skip with the Skip button).
 Reveal, scoring and next song stay with the host. Messages go through a temporary
 [Supabase](https://supabase.com) Realtime channel (free plan); nothing is stored, and the room is gone when everyone
 leaves. The project's address and publishable key are in `js/config.js`.

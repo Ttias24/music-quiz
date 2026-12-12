@@ -246,8 +246,11 @@
     try {
       await NDOnline.host(S.onlineId, {
         hostName: () => (S.onlineName || '').trim() || 'Host',
-        onGuests: () => { render(); },
-        onMessage: (c, m) => { if (m.t === 'buzz') onlineBuzz(c.gid, c.name, m.n); },
+        onGuests: () => { if (!checkSkipVotes()) render(); },   // someone left: the 75% bar may now be met
+        onMessage: (c, m) => {
+          if (m.t === 'buzz') onlineBuzz(c.gid, c.name, m.n);
+          else if (m.t === 'skip') onlineSkipVote(c.gid, m.n, !!m.on);
+        },
         onHello: gid => {   // someone (re)joined mid-song: start the song for them too
           const lp = ui.lastPlay;
           if (lp && G && G.round && G.round.status !== 'idle' && lp.n === G.roundNo) {
@@ -286,6 +289,39 @@
     log(`${r.buzz.name} was wrong, the song goes on`);
     r.buzz = null; saveG(); resumePlayback();
   }
+  // Vote to skip: players tap "Vote to skip"; once 75% of the connected players agree, the song is skipped.
+  // The host isn't counted: they can skip any time with the Skip button.
+  const SKIP_SHARE = 0.75;
+  const skipNeed = () => Math.max(1, Math.ceil(NDOnline.guests().length * SKIP_SHARE));
+  function skipVoters() {
+    const r = G && G.round;
+    if (!r || r.status !== 'playing') return [];
+    const here = new Set(NDOnline.guests().map(x => x.gid));
+    return (r.skipVotes || []).filter(gid => here.has(gid));   // votes of players who left don't count
+  }
+  function onlineSkipVote(gid, n, on) {
+    const r = G && G.round;
+    if (!r || r.status !== 'playing' || (n && n !== G.roundNo)) return;
+    const v = new Set(r.skipVotes || []);
+    if (on) v.add(gid); else v.delete(gid);
+    r.skipVotes = [...v]; saveG();
+    if (!checkSkipVotes()) render();
+  }
+  function checkSkipVotes() {
+    const r = G && G.round;
+    if (!isOnline() || !r || r.status !== 'playing' || ui.busy) return false;
+    const n = skipVoters().length;
+    if (!n || n < skipNeed()) return false;
+    log(`The room voted to skip “${r.song.title}”`);
+    flash('The room voted to skip this song.', 'ok');
+    skipSong(true);
+    return true;
+  }
+  async function skipSong(logged) {
+    const pick = G.round && G.round.pick;
+    if (!logged && G.round && G.round.song) log(`Skipped “${G.round.song.title}”`);
+    if (G.mode === 'turns' && pick) await newSong(pick.d); else await newSong();
+  }
   // Each player's browser plays the 30-second preview itself, even when the host plays Spotify.
   async function onlinePlay() {
     if (!isOnline() || !G || !G.round || !G.round.song) return;
@@ -315,6 +351,7 @@
     return {
       phase: 'game', host, you, mode: G.mode || 'cards', modeLabel: MODES[G.mode || 'cards'], roundNo: G.roundNo, total: pts ? G.pointSongs : 0, status: st,
       buzz: r && r.buzz ? { name: r.buzz.name, color: r.buzz.color } : null, locked: (r && r.locked) || [],
+      skip: st === 'playing' ? { votes: skipVoters(), need: skipNeed() } : null,
       song: st === 'revealed' ? { year: r.song.year, artist: r.song.artist, title: r.song.title, art: media && media.key === keyOf(r.song) ? media.art || null : null } : null,
       pick: st === 'playing' && r.pick ? { d: r.pick.d, by: (player(r.pick.by) || {}).name } : null,
       turn: G.mode === 'turns' && !G.over ? turnPlayer().name : null,
@@ -1316,6 +1353,7 @@
       <div class="stage-status">${status}</div>
       ${G.round && G.round.buzz ? `<div class="buzzbanner" style="--c:${G.round.buzz.color}">🔔 <b>${esc(G.round.buzz.name)}</b> buzzed first!
         ${G.round.status === 'playing' ? '<button class="btn tiny" data-act="buzzWrong" title="Wrong answer: the song goes on and that player is locked out this round">✗ Wrong, keep playing</button>' : ''}</div>` : ''}
+      ${isOnline() && skipVoters().length ? `<div class="queue-note">⏭ Votes to skip: <b>${skipVoters().length} of ${skipNeed()}</b> (${skipVoters().map(id => esc((NDOnline.guests().find(x => x.gid === id) || {}).name || '?')).join(', ')})</div>` : ''}
       ${G.round && G.round.status === 'playing' && (G.round.locked || []).length ? `<div class="queue-note">Locked out this round: ${G.round.locked.map(esc).join(', ')}</div>` : ''}
       ${(G.queue || []).length ? `<div class="queue-note">Coming up: ${G.queue.map(q => `<span class="dbadge" style="--c:${dVar(q.d)}">${dLabel(q.d)} ×${q.left}</span> ${esc((player(q.by) || {}).name || '')}`).join(', ')}</div>` : ''}
       ${controls ? `<div class="controls">${controls}</div>` : ''}
@@ -1548,12 +1586,7 @@
       case 'resetRecords': if (confirm('Reset all-time stats for every player?')) { S.records = {}; saveS(); render(); } break;
       case 'rematch': startGame(true); break;
       case 'newSong': await newSong(); break;
-      case 'skip': {
-        const pick = G.round && G.round.pick;
-        if (G.round && G.round.song) log(`Skipped “${G.round.song.title}”`);
-        if (G.mode === 'turns' && pick) await newSong(pick.d); else await newSong();
-        break;
-      }
+      case 'skip': await skipSong(); break;
       case 'reveal': reveal(); break;
       case 'togglePlay': ui.playing ? await pausePlayback() : await resumePlayback(); break;
       case 'replay': onlinePlay(); await startPlayback(); break;

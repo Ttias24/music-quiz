@@ -214,6 +214,14 @@ window.NDOnline = (() => {
       connect();
     } else if (a === 'rename') { g.status = 'name'; clearTimeout(g.timer); leave(); renderGuest(); }
     else if (a === 'buzz') buzz();
+    else if (a === 'skip') {   // tap again to take the vote back
+      const s = g.s;
+      if (!s || !s.skip || s.status !== 'playing') return;
+      const on = !s.skip.votes.includes(gid);
+      toHost({ t: 'skip', n: s.roundNo, on });
+      s.skip.votes = on ? [...s.skip.votes, gid] : s.skip.votes.filter(x => x !== gid);   // show it now; the host confirms
+      renderGuest();
+    }
     else if (a === 'tap') { audio.play().catch(() => {}); }
     else if (a === 'theme') {
       const light = document.documentElement.dataset.theme !== 'light';
@@ -277,6 +285,9 @@ window.NDOnline = (() => {
       ? `<button class="buzz" data-g="buzz" ${canBuzz() ? '' : 'disabled'}>${g.buzzSent && !s.buzz ? 'Sent…' : locked ? 'Locked out' : 'BUZZ'}<small>${locked ? 'wrong answer this round' : 'or press Space'}</small></button>` : '';
     const vol = `<label class="vol" title="Volume"><span aria-hidden="true">🔊</span><input type="range" min="0" max="100" step="5" value="${Math.round(audio.volume * 100)}" data-field="gvol" aria-label="Volume"></label>`;
     const tap = g.needTap ? '<button class="btn primary" data-g="tap">▶ Tap to hear the song</button>' : '';
+    const voted = !!(s.skip && s.skip.votes.includes(gid));
+    const skipBtn = st === 'playing' && s.skip
+      ? `<button class="btn ${voted ? '' : 'ghost'}" data-g="skip" aria-pressed="${voted}" title="${voted ? 'Tap again to take your vote back' : 'The song is skipped when ' + s.skip.need + ' players vote'}">${voted ? '✓ Voted to skip' : '⏭ Vote to skip'} <span class="muted small">${s.skip.votes.length}/${s.skip.need}</span></button>` : '';
     const rows = [...s.players].sort((a, b) => b.score - a.score).map(p => `<div class="board" style="--c:${p.color}">
         <div class="board-head"><span class="pname">${esc(p.name)}</span>${p.name === s.turn ? '<span class="pill turn">picks next</span>' : ''}
           <span class="progress">${p.score}<small> ${pts ? 'pts' : `/ ${p.of}`}</small></span></div>
@@ -287,7 +298,7 @@ window.NDOnline = (() => {
         <div class="stage-status">${status}</div>
         ${buzzBanner}${buzzBtn}
         ${s.bonus ? `<div class="bonus"><h3>Bonus question</h3><p class="bq">${esc(s.bonus.q)}</p>${s.bonus.a ? `<p class="ba">${esc(s.bonus.a)}</p>` : ''}</div>` : ''}
-        <div class="controls">${tap}${vol}</div>
+        <div class="controls">${tap}${skipBtn}${vol}</div>
         ${s.log && s.log.length ? `<ol class="glog">${s.log.map(l => `<li>${esc(l)}</li>`).join('')}</ol>` : ''}
       </section>
       <div><section class="boards">${rows}</section>
