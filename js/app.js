@@ -22,9 +22,11 @@
     catch (e) { if (!save.warned) { save.warned = true; setTimeout(() => flash('This browser\'s storage is full. Remove a saved playlist you no longer use.', 'bad'), 0); } }
   };
   const rand = n => Math.floor(Math.random() * n);
-  const SONGS = (window.ND_SONGS || []).map(([year, artist, title]) => ({ year, artist, title }));
-  const SONGS_SE = (window.ND_SONGS_SE || []).map(([year, artist, title]) => ({ year, artist, title, se: true }));
-  const GENRES = (window.ND_GENRES || []).map(g => ({ ...g, songs: g.songs.map(([year, artist, title]) => ({ year, artist, title, genre: g.id })) }));
+  // A 4th value of 1 in a deck entry means MusicBrainz couldn't confirm the year (shown with a * on the card).
+  const deckSong = ([year, artist, title, u], more) => ({ year, artist, title, ...(u ? { unsure: true } : {}), ...more });
+  const SONGS = (window.ND_SONGS || []).map(x => deckSong(x));
+  const SONGS_SE = (window.ND_SONGS_SE || []).map(x => deckSong(x, { se: true }));
+  const GENRES = (window.ND_GENRES || []).map(g => ({ ...g, songs: g.songs.map(x => deckSong(x, { genre: g.id })) }));
   const builtIn = () => [...(S.useBuiltIn ? SONGS : []), ...(S.useSwedish ? SONGS_SE : []), ...GENRES.filter(g => (S.genres || {})[g.id]).flatMap(g => g.songs)];
   const yearSpan = list => list.length ? `${Math.min(...list.map(s => s.year))}–${Math.max(...list.map(s => s.year))}` : '';
   const ITUNES = 'https://audio-ssl.itunes.apple.com/itunes-assets/';
@@ -96,7 +98,13 @@
   const artistOk = s => !G.artistMax || ((G.artists || {})[mainA(s.artist)] || 0) < G.artistMax;
   const turnPlayer = () => G.players[(G.turn || 0) % G.players.length];
   const ptSum = x => (x ? ['a', 't', 'y', 'b'].filter(k => x[k]).length : 0);
-  const chip = (w, extra = '') => `<span class="ychip${w.half ? ' half' : ''}" style="--d:${dVar(Math.min(2020, Math.max(1950, decadeOf(w.year))))}" title="${esc(w.title)} – ${esc(w.artist)}${w.half ? ' (half)' : ''}${w.pts ? ` · ${w.pts} p` : ''}">${w.year}${extra}</span>`;
+  // Year not confirmed: a deck song MusicBrainz didn't know, or a playlist song dated by Spotify alone.
+  // A year the host fixed counts as confirmed.
+  const isSure = x => /^(MusicBrainz|host)/.test(x.yearSrc || '');
+  const yearUnsure = x => !!x && x.yearSrc !== 'host' && (!!x.unsure || (!!x.list && !!x.checked && !isSure(x)));
+  const UNSURE_TIP = 'Year not confirmed: MusicBrainz has no date for this song, so it may be off';
+  const star = x => x && x.unsure ? `<sup class="ystar" title="${UNSURE_TIP}">*</sup>` : '';
+  const chip = (w, extra = '') => `<span class="ychip${w.half ? ' half' : ''}" style="--d:${dVar(Math.min(2020, Math.max(1950, decadeOf(w.year))))}" title="${esc(w.title)} – ${esc(w.artist)}${w.half ? ' (half)' : ''}${w.pts ? ` · ${w.pts} p` : ''}${w.unsure ? ' · year not confirmed' : ''}">${w.year}${w.unsure ? '*' : ''}${extra}</span>`;
   // Bonus questions, matched to songs the same way songs are matched to each other.
   const TRIVIA = new Map(Object.entries(window.ND_TRIVIA || {}).map(([k, v]) => { const [artist, title] = k.split('|'); return [keyOf({ artist, title }), v]; }));
   const triviaFor = song => TRIVIA.get(keyOf(song)) || null;
@@ -308,6 +316,22 @@
     log(`${p.name} buzzed`);
     saveG(); voteReset(); pausePlayback(); render();   // a buzz stops any countdown and starts the votes over
   }
+  const hostName = () => (S.onlineName || '').trim() || 'Host';
+  const hostBuzz = () => onlineBuzz('host', hostName());
+  // The host's own BUZZ button (online, cards mode, when the host is one of the players).
+  // It stays in place all game, greyed out between songs, so nothing jumps.
+  function hostBuzzHTML() {
+    if (!isOnline() || (G.mode || 'cards') !== 'cards') return '';
+    const me = onlinePlayer('host', hostName());
+    if (!me) return '';
+    const r = G.round, st = r ? r.status : 'idle';
+    const playing = st === 'playing' && !r.buzz;
+    const locked = playing && (r.locked || []).includes(me.name), blocked = playing && blockedNow(me.id);
+    const ok = playing && !locked && !blocked;
+    const why = blocked ? "someone spent tokens: you can't answer this one" : locked ? 'wrong answer this round'
+      : st === 'playing' ? (r.buzz ? 'someone is answering' : 'or press Space') : st === 'revealed' ? 'wait for the next song' : 'wait for the song';
+    return `<button class="buzz host" data-act="hostBuzz" ${ok ? '' : 'disabled'}>${blocked ? 'Blocked' : locked ? 'Locked out' : 'BUZZ'}<small>${why}</small></button>`;
+  }
   function buzzWrong() {
     const r = G && G.round;
     if (!r || !r.buzz) return;
@@ -497,7 +521,7 @@
         lists: cost('list') ? activeLists().map(l => ({ src: l.src, name: l.name, left: l.left })) : [],
         listBusy: !!(G.listQueue || []).length, blocksNext: (G.blocks || []).map(b => (player(b.target) || {}).name),
       } : null,
-      song: st === 'revealed' ? { year: r.song.year, artist: r.song.artist, title: r.song.title, art: media && media.key === keyOf(r.song) ? media.art || null : null } : null,
+      song: st === 'revealed' ? { year: r.song.year, artist: r.song.artist, title: r.song.title, unsure: yearUnsure(r.song) || undefined, art: media && media.key === keyOf(r.song) ? media.art || null : null } : null,
       pick: st === 'playing' && r.pick ? { d: r.pick.d, by: (player(r.pick.by) || {}).name } : null,
       turn: G.mode === 'turns' && !G.over ? turnPlayer().name : null,
       bonus: st === 'revealed' && r.q ? { q: r.q.q[0], a: r.q.open ? r.q.q[1] : null } : null,
@@ -762,7 +786,7 @@
     r.winner = pid; r.half = !!(pid && half);
     const d = decadeOf(r.song.year);
     const p = pid && player(pid);
-    if (p) (p.won = p.won || []).push({ year: r.song.year, artist: r.song.artist, title: r.song.title, n: G.roundNo, half: r.half || undefined });
+    if (p) (p.won = p.won || []).push({ year: r.song.year, artist: r.song.artist, title: r.song.title, n: G.roundNo, half: r.half || undefined, unsure: yearUnsure(r.song) || undefined });
     if (p && r.half) {   // only artist or only title: a token, and the card is gone for everyone
       p.tokens++; r.result = 'half';
       log(`${p.name} got half of “${r.song.title}”: +1 token`);
@@ -771,7 +795,7 @@
       log(`${p.name} got “${r.song.title}” (${r.song.year}), not a decade in this game: +1 token`);
     } else if (p) {
       if (!decDone(p, d)) {   // a card towards an unfinished decade is the reward: no token
-        p.cards[d] = [...cardsOf(p, d), { year: r.song.year, artist: r.song.artist, title: r.song.title }];
+        p.cards[d] = [...cardsOf(p, d), { year: r.song.year, artist: r.song.artist, title: r.song.title, unsure: yearUnsure(r.song) || undefined }];
         r.result = decDone(p, d) ? 'filled' : 'partial'; ui.newSlot = pid + d;
         log(needN() > 1
           ? `${p.name} gets a ${dLabel(d)} card with “${r.song.title}” (${r.song.year}): ${cardsOf(p, d).length}/${needN()}`
@@ -808,7 +832,7 @@
       const n = ptSum(x);
       if (!n) continue;
       p.points = (p.points || 0) + n;
-      (p.won = p.won || []).push({ year: r.song.year, artist: r.song.artist, title: r.song.title, n: G.roundNo, pts: n, perfect: !!(x.a && x.t && x.y) || undefined });
+      (p.won = p.won || []).push({ year: r.song.year, artist: r.song.artist, title: r.song.title, n: G.roundNo, pts: n, perfect: !!(x.a && x.t && x.y) || undefined, unsure: yearUnsure(r.song) || undefined });
       got.push(`${p.name} +${n}`);
     }
     log(`“${r.song.title}” (${r.song.year}): ${got.length ? got.join(', ') : 'no points'}`);
@@ -1202,7 +1226,6 @@
     </div></div>`;
   }
 
-  const isSure = x => /^(MusicBrainz|host)/.test(x.yearSrc || '');
 
   function reviewHTML() {
     const m = ui.modal;
@@ -1329,7 +1352,7 @@
           <div class="row"><input readonly value="${esc(link)}"><button class="btn primary" data-act="copyInvite">Copy</button></div></div>
         <div class="field"><span>In the game (${roster.length})</span></div>
         <ul class="glist">${roster.map((x, i) => `<li><span class="dot" style="--c:${COLORS[i % COLORS.length]}"></span>${esc(x.name)}${x.gid === 'host' ? ' <span class="muted small">host</span>' : ''}</li>`).join('')}</ul>
-        <p class="note">Everyone, you included, hears the same 30-second clip in their own browser, on a loop until you move on, so there's no stream delay. Whoever knows it presses <b>Space</b> to buzz: the song stops for everyone and their name pops up. <b>Reveal</b>, <b>Skip</b> and <b>Next song</b> are votes: when most of the room has voted it goes after 5 seconds, or 15 while someone is answering (untick to wait). A buzz stops any countdown. Scoring stays with you. Tap an emoji to react to the song or someone's guess.</p>`
+        <p class="note">Everyone, you included, hears the same 30-second clip in their own browser, on a loop until you move on, so there's no stream delay. Whoever knows it taps <b>BUZZ</b> (or presses <b>Space</b>): the song stops for everyone and their name pops up. <b>Reveal</b>, <b>Skip</b> and <b>Next song</b> are votes: when most of the room has voted it goes after 5 seconds, or 15 while someone is answering (untick to wait). A buzz stops any countdown. Scoring stays with you. Tap an emoji to react to the song or someone's guess.</p>`
       : st === 'error' ? `<p class="note bad">Could not start online play (${esc(ui.onlineErr || '')}). <button class="btn tiny" data-act="goOnline">Try again</button></p>`
       : '<p class="note">Starting online play…</p>'}
       <button class="btn tiny ghost danger" data-act="stopOnline">Stop hosting</button>`;
@@ -1528,11 +1551,12 @@
     if (revealed) {
       card = `<div class="songcard front ${ui.justRevealed ? 'flip' : ''}" style="--c:${dVar(d)}">
         ${media && media.art && media.key === keyOf(r.song) ? `<img class="art" src="${esc(media.art)}" alt="">` : ''}
-        <div class="year">${r.song.year}</div>
+        <div class="year">${r.song.year}${star({ unsure: yearUnsure(r.song) })}</div>
         <div class="title">${esc(r.song.title)}</div>
         <div class="artist">${esc(r.song.artist)}</div>
         <span class="dbadge">${dLabel(d)}</span>
         ${r.song.albumYear && r.song.albumYear !== r.song.year ? `<div class="yearnote">First released ${r.song.year}${r.song.yearSrc && r.song.yearSrc !== 'host' ? ` (${esc(r.song.yearSrc)})` : ''}. Spotify album says ${r.song.albumYear}.</div>` : ''}
+        ${yearUnsure(r.song) ? `<div class="yearnote">* ${r.song.list ? "Year from Spotify only: MusicBrainz couldn't confirm it" : 'Year not confirmed by MusicBrainz'}</div>` : ''}
         ${r.song.added ? '<div class="yearnote">Added from the built-in hits</div>' : ''}</div>`;
     } else {
       const rq = st === 'playing' && r.req;
@@ -1553,7 +1577,7 @@
       status = 'Finding a song…';
       main = `<button class="btn primary big" disabled>Shuffling…</button>`;
     } else if (st === 'playing') {
-      status = qrMode() ? 'Scan the code to play the song' : ui.playing ? (isOnline() && !isPoints() ? 'Now playing… press Space to buzz' : 'Now playing… who knows it?') : 'Paused';
+      status = qrMode() ? 'Scan the code to play the song' : ui.playing ? (isOnline() && !isPoints() ? 'Now playing… buzz if you know it' : 'Now playing… who knows it?') : 'Paused';
       const canCtl = !qrMode();
       const qrBtns = isOnline() ? '' : `<button class="btn${canCtl ? ' tiny' : ''}" data-act="toggleQR" ${link ? '' : 'disabled'}>${showQr && !qrMode() ? 'Hide QR' : 'QR code'}</button>
         ${link ? `<a class="btn${canCtl ? ' tiny' : ''}" href="${esc(link)}" target="_blank" rel="noopener" title="${media && media.kind === 'spotify' ? 'Opens Spotify, which shows the title' : 'Opens a hidden player'}">↗ Link</a>` : ''}`;
@@ -1613,6 +1637,7 @@
     // What changes size (notes, the scoring, the bonus question) sits at the bottom.
     return `<section class="stage card">${deck}
       <div class="stage-line">${line}</div>
+      ${hostBuzzHTML()}
       <div class="main-action">${main}</div>
       <div class="controls">${controls || '<button class="btn" disabled>▶ Play</button><button class="btn" disabled>⟲ Replay</button>'}</div>
       <div class="controls sub">${extra}${volHTML()}</div>
@@ -1653,10 +1678,10 @@
         const cs = cardsOf(p, d), k = cs.length;
         const last = [...cs].reverse().find(c => !c.wild);
         const pips = N > 1 ? `<i class="pips">${Array.from({ length: N }, (_, i) => `<i class="${i < k ? 'on' : ''}"></i>`).join('')}</i>` : '';
-        const tip = esc(cs.map(c => c.wild ? '★ bought with tokens' : `${c.artist} – ${c.title} (${c.year})`).join('\n'));
+        const tip = esc(cs.map(c => c.wild ? '★ bought with tokens' : `${c.artist} – ${c.title} (${c.year}${c.unsure ? ', year not confirmed' : ''})`).join('\n'));
         const isNew = ui.newSlot === p.id + d ? ' new' : '';
         if (k >= N && !last) return `<div class="slot wild${isNew}" style="--d:${dVar(d)}" title="Unlocked with tokens"><b>★</b>${dLabel(d)}${pips}</div>`;
-        if (k >= N) return `<div class="slot filled${isNew}" style="--d:${dVar(d)}" title="${tip}"><b>${last.year}</b><span>${esc(last.title)}</span>${pips}</div>`;
+        if (k >= N) return `<div class="slot filled${isNew}" style="--d:${dVar(d)}" title="${tip}"><b>${last.year}${last.unsure ? '*' : ''}</b><span>${esc(last.title)}</span>${pips}</div>`;
         if (picking) return `<button class="slot pick" style="--d:${dVar(d)}" data-act="placeWild" data-p="${p.id}" data-d="${d}"><span class="dl">${dLabel(d)}</span>${ui.spend.step === 'request' ? 'Choose ♪' : N > 1 ? '+1 card' : 'Unlock ★'}${pips}</button>`;
         if (k) return `<div class="slot partial${isNew}${target === d ? ' target' : ''}" style="--d:${dVar(d)}" title="${tip}"><span class="dl">${dLabel(d)}</span>${pips}</div>`;
         return `<div class="slot${target === d ? ' target' : ''}" style="--d:${dVar(d)}"><span class="dl">${dLabel(d)}</span>${pips}</div>`;
@@ -1868,6 +1893,7 @@
       case 'stopOnline': if (confirm('Stop hosting? Players who joined will be disconnected.')) stopOnline(); break;
       case 'copyInvite': navigator.clipboard.writeText(NDOnline.inviteUrl(S.onlineId)).then(() => flash('Invite link copied!', 'ok')); break;
       case 'buzzWrong': buzzWrong(); break;
+      case 'hostBuzz': hostBuzz(); break;
       case 'setLocal': if (S.online) { if (confirm('Switch to local play? Players who joined will be disconnected.')) stopOnline(); } break;
       case 'pt': togglePt(pid, el.dataset.k); break;
       case 'savePts': savePoints(); break;
@@ -1945,7 +1971,7 @@
       if (st === 'idle' || (st === 'revealed' && G.round.winner !== undefined)) newSong();
       else if (st === 'playing') reveal();
     } else if (e.key === ' ') {
-      if (isOnline() && st === 'playing' && (G.mode || 'cards') === 'cards' && !G.round.buzz) { e.preventDefault(); onlineBuzz('host', (S.onlineName || '').trim() || 'Host'); return; }
+      if (isOnline() && st === 'playing' && (G.mode || 'cards') === 'cards' && !G.round.buzz) { e.preventDefault(); hostBuzz(); return; }
       if (st === 'playing' || st === 'revealed') { e.preventDefault(); ui.playing ? pausePlayback() : resumePlayback(); }
     } else if (e.key.toLowerCase() === 'u') undo();
   });

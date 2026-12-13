@@ -315,8 +315,8 @@ window.NDOnline = (() => {
     const rev = st === 'revealed' && s.song;
     const card = rev
       ? `<div class="songcard front" style="--c:${dVar(s.song.year)}">${s.song.art ? `<img class="art" src="${esc(s.song.art)}" alt="">` : ''}
-          <div class="year">${s.song.year}</div><div class="title">${esc(s.song.title)}</div><div class="artist">${esc(s.song.artist)}</div>
-          <span class="dbadge">${dLabel(decadeOf(s.song.year))}</span></div>`
+          <div class="year">${s.song.year}${s.song.unsure ? '<sup class="ystar" title="Year not confirmed by MusicBrainz, so it may be off">*</sup>' : ''}</div><div class="title">${esc(s.song.title)}</div><div class="artist">${esc(s.song.artist)}</div>
+          <span class="dbadge">${dLabel(decadeOf(s.song.year))}</span>${s.song.unsure ? '<div class="yearnote">* Year not confirmed by MusicBrainz</div>' : ''}</div>`
       : `<div class="songcard back"><div class="q ${st === 'playing' ? '' : 'dim'}">?</div>
           <div class="cap">${st === 'loading' ? 'Shuffling…' : st === 'playing' ? 'Mystery track #' + s.roundNo : 'Ready'}</div>
           ${st === 'playing' && s.pick ? `<span class="dbadge" style="--c:var(--d${s.pick.d})">${dLabel(s.pick.d)}</span><div class="cap" style="margin-top:4px">Picked by ${esc(s.pick.by)}</div>` : ''}</div>`;

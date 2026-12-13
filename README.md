@@ -61,7 +61,7 @@ click one for its full scoreboard and song list.
 In setup → Players, press **Online**. You become the host: type your name and send the **invite link** to your friends.
 They open it, type a name and they're in. Everyone's browser, the host's too, plays the same 30-second clip
 on a loop until the room moves on, so nobody hears a delayed stream and nobody's song runs out early. (Spotify
-full songs are for playing in the room.) Whoever knows the song presses **Space** (or taps BUZZ): the song stops
+full songs are for playing in the room.) Whoever knows the song taps **BUZZ** (or presses **Space**; the host has a BUZZ button too): the song stops
 for everyone and their name pops up. Wrong? The host presses "Wrong, keep playing" and that player is locked out
 for the round.
 
@@ -123,6 +123,10 @@ A song that's in several lists, or in a list twice as different versions, is che
 In a test with 311 well-known songs, Spotify's album year was in the wrong decade for 171 of them; after checking,
 about 15. The **Years** button on each saved list shows the songs MusicBrainz couldn't confirm and the corrected
 ones, and you can type a better year there. The host can also press **✎ Fix year** on a revealed card.
+
+A year with a small **\*** on the revealed card is not confirmed: MusicBrainz had no date for that song (for a
+playlist song, the year is Spotify's alone). In the built-in decks these songs have a 4th value of `1`
+(669 of 3,895). A year the host fixes with ✎ Fix year loses the star.
 
 ### Past songs, scores
 

@@ -376,6 +376,7 @@ details.help li { margin: 4px 0; }
 .buzz small { display: block; font-family: inherit; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; opacity: .75; }
 .buzz:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 2px 0 color-mix(in srgb, var(--accent) 55%, #000); }
 .buzz:disabled { background: var(--surface-3); color: var(--muted); box-shadow: none; cursor: default; }
+.buzz.host { width: min(260px, 100%); margin: 4px auto 10px; padding: 12px 10px; font-size: 1.9rem; }
 .join-card { max-width: 480px; margin: 24px auto; text-align: center; }
 .join-card .field { text-align: left; margin: 14px 0; }
 .join-card .glist { text-align: left; }
@@ -446,3 +447,6 @@ details.help li { margin: 4px 0; }
   .deck { min-height: 250px; }
   .buzz { padding: 14px 10px; font-size: 2rem; }
 }
+
+/* Year not confirmed by MusicBrainz */
+.ystar { font-size: .5em; vertical-align: super; margin-left: 2px; opacity: .8; cursor: help; }
