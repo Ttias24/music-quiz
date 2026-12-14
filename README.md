@@ -126,7 +126,7 @@ ones, and you can type a better year there. The host can also press **✎ Fix ye
 
 A year with a small **\*** on the revealed card is not confirmed: MusicBrainz had no date for that song (for a
 playlist song, the year is Spotify's alone). In the built-in decks these songs have a 4th value of `1`
-(582 of 3,895 so far). A year the host fixes with ✎ Fix year loses the star.
+(233 of 3,895). A year the host fixes with ✎ Fix year loses the star.
 
 ### Past songs, scores
 
