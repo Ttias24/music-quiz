@@ -30,8 +30,9 @@ css/                Styles (fonts.css = self-hosted Barlow)
 js/app.js           Game logic and screens
 js/songs.js         Built-in deck, ~1400 international hits (2020s lean on radio hits, not TikTok): [year, artist, title] – edit freely
 js/songs-se.js      Built-in Swedish deck ("Svenska hits", listed with the genres in setup), ~300 songs
-js/songs-genres.js  Genre decks: Hard rock, Alt rock, Metal, Punk rock (~300 each), Disco, Dance, Soul & Motown,
-                    Country, Eurovision (~150–220 each). Tick them in setup → Songs
+js/songs-genres.js  Genre decks: Hard rock, Alt rock, Metal, Punk rock, Disco, Dance, Soul & Motown, Country
+                    (~300 each), Eurovision (~140), Christmas hits (~110), Summer hits (~150).
+                    Tick them in setup → Songs
 js/trivia.js        Bonus questions after the reveal, keyed by "Artist|Title" – add your own
 js/preview.js       30-second previews from Apple Music / Deezer (no login)
 js/spotify.js       Spotify login (PKCE), search, playback, playlists
@@ -125,8 +126,8 @@ about 15. The **Years** button on each saved list shows the songs MusicBrainz co
 ones, and you can type a better year there. The host can also press **✎ Fix year** on a revealed card.
 
 A year with a small **\*** on the revealed card is not confirmed: MusicBrainz had no date for that song (for a
-playlist song, the year is Spotify's alone). In the built-in decks these songs have a 4th value of `1`
-(233 of 3,895). A year the host fixes with ✎ Fix year loses the star.
+playlist song, the year is Spotify's alone). In the built-in decks these songs have a 4th value of `1`.
+A year the host fixes with ✎ Fix year loses the star.
 
 ### Past songs, scores
 
