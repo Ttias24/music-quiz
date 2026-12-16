@@ -165,6 +165,7 @@ window.NDOnline = (() => {
     document.addEventListener('input', e => {
       if (e.target.dataset.field === 'gvol') { audio.volume = (+e.target.value) / 100; localStorage.setItem('nd_guest_vol', e.target.value); }
     });
+    if (window.NDChars) NDChars.onChange(sendLook);
     if (g.name) connect(); else renderGuest();
   }
 
@@ -187,6 +188,7 @@ window.NDOnline = (() => {
         await c.track({ role: 'guest', name: g.name });
         g.status = 'in'; renderGuest();
         c.send({ type: 'broadcast', event: 'g', payload: { from: gid, t: 'hi' } }).catch(() => {});
+        sendLook();
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') lost('Connection problem. Trying again…');
     });
   }
@@ -198,6 +200,18 @@ window.NDOnline = (() => {
     g.status = 'lost'; g.err = msg; renderGuest();
     clearTimeout(g.timer); g.timer = setTimeout(connect, 3000);
   }
+  // Your character's look and mood go to the host, who passes them on to everyone in the state.
+  let lookTimer = null;
+  function sendLook() { clearTimeout(lookTimer); lookTimer = setTimeout(() => { const m = window.NDChars && NDChars.mine(); if (m) toHost({ t: 'ch', cfg: m.cfg, mood: m.mood }); }, 250); }
+  // Characters in the strip: everyone in the lobby or the game, keyed by name. Yours follows your own pointer.
+  function guestStrip() {
+    if (!window.NDChars) return;
+    const s = g.s;
+    if (g.status !== 'in' || !s) return NDChars.setStrip([]);
+    const names = s.phase === 'game' ? s.players.map(p => p.name) : (s.lobby || []);
+    const ch = s.chars || {};
+    NDChars.setStrip(names.map(n => ({ key: n, name: n, cfg: (ch[n] || {}).cfg, mood: (ch[n] || {}).mood, you: n === myName() })));
+  }
   const toHost = payload => { if (gch && g.status === 'in') gch.send({ type: 'broadcast', event: 'g', payload: { ...payload, from: gid } }).catch(() => {}); };
 
   let curRound = -1;
@@ -205,6 +219,7 @@ window.NDOnline = (() => {
     if (!m || typeof m !== 'object') return;
     if (m.t === 'state') {
       const prev = g.s; g.s = m.s;
+      if (g.s.buzz && !(prev && prev.buzz)) { g.buzzSeen = Date.now(); setTimeout(renderGuest, 2100); }
       if (!prev || prev.roundNo !== g.s.roundNo || (prev.buzz && !g.s.buzz)) g.buzzSent = 0;
       if (g.s.phase !== 'game' || g.s.status === 'idle' || g.s.status === 'loading') { if (!audio.paused) audio.pause(); }
       renderGuest();
@@ -217,16 +232,20 @@ window.NDOnline = (() => {
     } else if (m.t === 'pause') audio.pause();
     else if (m.t === 'resume') { if (audio.src && m.n === curRound) audio.play().catch(() => { g.needTap = true; renderGuest(); }); }
     else if (m.t === 'stop') { audio.pause(); audio.removeAttribute('src'); }
-    else if (m.t === 'react') floatReact(m.e, m.from, m.to);
+    else if (m.t === 'react') { if (!(window.NDChars && NDChars.play(m.from, 'emoji', m.e))) floatReact(m.e, m.from, m.to); }
+    else if (m.t === 'fx' && window.NDChars) NDChars.play(m.who, m.k, m.a, m.w);
   }
 
   function canBuzz() {
     const s = g.s;
     return s && s.phase === 'game' && s.mode === 'cards' && s.status === 'playing' && !s.buzz && s.players.some(p => p.name === myName()) && !g.buzzSent && !(s.locked || []).includes(myName()) && !(s.blocked || []).includes(myName());
   }
+  // Pressing BUZZ just after someone else (within 2 seconds) still counts: your character looks disappointed.
+  const lateOk = () => { const s = g.s; return !!(s && s.buzz && s.buzz.name !== myName() && !g.buzzSent && Date.now() - (g.buzzSeen || 0) < 2000 && s.players.some(p => p.name === myName())); };
   const myName = () => (g.s && g.s.you && g.s.you[gid]) || g.name;
   function buzz() {
-    if (!canBuzz() || !gch || g.status !== 'in') return;
+    if (!gch || g.status !== 'in') return;
+    if (!canBuzz()) { if (lateOk()) { g.buzzSent = Date.now(); toHost({ t: 'buzz', n: g.s.roundNo }); renderGuest(); } return; }
     g.buzzSent = Date.now();
     toHost({ t: 'buzz', n: g.s.roundNo });
     audio.pause();
@@ -303,10 +322,12 @@ window.NDOnline = (() => {
       body = `<section class="card join-card">
         <h1>You're in!</h1>
         <p class="muted">Waiting for ${esc(s.host || 'the host')} to start the game.</p>
-        <h3>Players</h3><ul class="glist">${(s.lobby || []).map(n => `<li>${esc(n)}</li>`).join('')}</ul></section>`;
+        <h3>Players</h3><ul class="glist">${(s.lobby || []).map(n => `<li>${esc(n)}</li>`).join('')}</ul>
+        ${window.NDChars ? '<h3>Your character</h3><p class="muted small">Everyone sees it at the bottom of the screen during the game.</p><div id="chbuild"></div>' : ''}</section>`;
     } else body = guestGameHTML(s);
     window.NDMorph.morph(app, `${top}<main class="main">${body}</main>${s && s.over && g.status === 'in' && s.phase === 'game' ? guestOverHTML(s) : ''}`);   // in place: no blinking
     if (focused) { const i = $('#g-name'); if (i) i.focus(); }
+    if (window.NDChars) { NDChars.mount(); guestStrip(); }
   }
 
   function guestGameHTML(s) {
@@ -332,7 +353,7 @@ window.NDOnline = (() => {
     // The BUZZ button stays in place all game (greyed out between songs), so nothing jumps.
     const waitWhy = !s.players.some(p => p.name === myName()) ? "you're watching: not a player in this game" : st === 'playing' ? (s.buzz ? 'someone is answering' : 'or press Space') : st === 'revealed' ? 'wait for the next song' : 'wait for the song';
     const buzzBtn = !pts
-      ? `<button class="buzz" data-g="buzz" ${canBuzz() ? '' : 'disabled'}>${g.buzzSent && !s.buzz && st === 'playing' ? 'Sent…' : blocked ? 'Blocked' : locked ? 'Locked out' : 'BUZZ'}<small>${blocked ? "someone spent tokens: you can't answer this one" : locked ? 'wrong answer this round' : waitWhy}</small></button>` : '';
+      ? `<button class="buzz" data-g="buzz" ${canBuzz() || lateOk() ? '' : 'disabled'}>${g.buzzSent && !s.buzz && st === 'playing' ? 'Sent…' : blocked ? 'Blocked' : locked ? 'Locked out' : 'BUZZ'}<small>${blocked ? "someone spent tokens: you can't answer this one" : locked ? 'wrong answer this round' : waitWhy}</small></button>` : '';
     const me = s.players.find(p => p.name === myName());
     const pw = s.powers;
     const fskip = pw && pw.costs.skip && st === 'playing' && s.buzz && s.buzz.name === myName() && me && me.tokens >= pw.costs.skip

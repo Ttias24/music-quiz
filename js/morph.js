@@ -22,6 +22,7 @@ window.NDMorph = (() => {
   }
   function node(a, b) {
     if (a.nodeType === 3 || a.nodeType === 8) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+    if (a.hasAttribute('data-own')) return;   // an element that draws itself (the character builder): leave it alone
     attrs(a, b);
     if (a.nodeName === 'TEXTAREA') return;
     kids(a, b);

@@ -1,6 +1,7 @@
 (() => {
   'use strict';
   if (window.NDOnline && NDOnline.isGuest()) { NDOnline.startGuest(); return; }
+  if (window.NDChars) NDChars.onChange(() => render());   // your character changed: redraw, and the players get it with the state
 
   // ---------- helpers ----------
   const $ = (s, r = document) => r.querySelector(s);
@@ -284,6 +285,7 @@
           else if (m.t === 'skip') castVote(c.gid, 'skip', !!m.on, m.n);   // older player pages
           else if (m.t === 'react') onlineReact(c.gid, c.name, m.e);
           else if (m.t === 'power') onlinePower(c.gid, c.name, m);
+          else if (m.t === 'ch' && window.NDChars) { looks[c.gid] = { cfg: NDChars.valid(m.cfg), mood: NDChars.validMood(m.mood) }; render(); }
         },
         onHello: gid => {   // someone (re)joined mid-song: start the song for them too
           const lp = ui.lastPlay;
@@ -304,15 +306,42 @@
   function stopOnline() {
     NDOnline.stop(); S.online = false; saveS(); ui.onlineStatus = null; render();
   }
+  // Characters (online): each player's look, the strip at the bottom, and the animations every screen plays.
+  const looks = {};   // gid -> { cfg, mood } (the host's own comes from NDChars.mine())
+  const lookOf = gid => gid === 'host' && window.NDChars ? NDChars.mine() : looks[gid] || {};
+  function fx(k, who, a, w) {
+    if (!isOnline() || !window.NDChars) return;
+    NDOnline.send({ t: 'fx', k, who, a, w });
+    NDChars.play(who, k, a, w);
+  }
+  function charsMap() {
+    const out = {};
+    for (const x of onlineRoster()) out[x.name] = lookOf(x.gid);
+    if (G) for (const p of G.players) if (p.gid && !out[p.name]) out[p.name] = lookOf(p.gid);
+    return out;
+  }
+  function hostStrip() {
+    if (!window.NDChars) return;
+    if (!isOnline() || !NDOnline.isHosting()) return NDChars.setStrip([]);
+    const inGame = G && ui.screen === 'game';
+    const list = inGame ? G.players.filter(p => p.gid).map(p => ({ name: p.name, gid: p.gid })) : onlineRoster();
+    NDChars.setStrip(list.map(x => ({ key: x.name, name: x.name, ...lookOf(x.gid), you: x.gid === 'host' })));
+  }
   function onlinePlayer(gid, name) {
     return G && (G.players.find(p => p.gid === gid) || G.players.find(p => p.name === name));
   }
   function onlineBuzz(gid, name, n) {
     const r = G && G.round;
-    if (!r || r.status !== 'playing' || (G.mode || 'cards') !== 'cards' || r.buzz || (n && n !== G.roundNo)) return;
+    if (!r || r.status !== 'playing' || (G.mode || 'cards') !== 'cards' || (n && n !== G.roundNo)) return;
     const p = onlinePlayer(gid, name);
+    if (r.buzz) {   // just too late: a disappointed character (once per player, within 2.5 seconds)
+      ui.late = ui.late && ui.late.n === G.roundNo && ui.late.pid === r.buzz.pid ? ui.late : { n: G.roundNo, pid: r.buzz.pid, who: {} };
+      if (p && p.id !== r.buzz.pid && !ui.late.who[p.id] && Date.now() - (r.buzz.at || 0) < 2500) { ui.late.who[p.id] = 1; fx('late', p.name, ['sad', 'palm', 'grump'][Math.floor(Math.random() * 3)], r.buzz.name); }
+      return;
+    }
     if (!p || (r.locked || []).includes(p.name) || blockedNow(p.id)) return;
-    r.buzz = { pid: p.id, name: p.name, color: p.color };
+    r.buzz = { pid: p.id, name: p.name, color: p.color, at: Date.now() };
+    fx('buzz', p.name);
     log(`${p.name} buzzed`);
     saveG(); voteReset(); pausePlayback(); render();   // a buzz stops any countdown and starts the votes over
   }
@@ -439,7 +468,7 @@
     const t = r.reacts[to || 'song'] = r.reacts[to || 'song'] || {};
     t[e] = (t[e] || 0) + 1;
     NDOnline.send({ t: 'react', e, from: name, to: toName });
-    NDOnline.floatReact(e, name, toName);
+    if (!(window.NDChars && NDChars.play(name, 'emoji', e))) NDOnline.floatReact(e, name, toName);
     saveG(); render();
   }
   function reactSummary() {   // the tallies, for the host's screen and the players'
@@ -493,7 +522,8 @@
   function onlineState() {
     const host = (S.onlineName || '').trim() || 'Host';
     const you = Object.fromEntries(NDOnline.guests().map(x => [x.gid, x.name]));
-    if (!G || ui.screen !== 'game') return { phase: 'lobby', host, lobby: onlineRoster().map(x => x.name), you };
+    const chars = window.NDChars ? charsMap() : undefined;
+    if (!G || ui.screen !== 'game') return { phase: 'lobby', host, lobby: onlineRoster().map(x => x.name), you, chars };
     const r = G.round, st = r ? r.status : 'idle', pts = isPoints();
     const players = G.players.map(p => ({
       name: p.name, color: p.color,
@@ -508,7 +538,7 @@
       over = { winner: w ? w.name : null, color: w ? w.color : null, rows: rankSnap(sn).map(x => ({ name: x.name, color: x.color, score: pts ? x.points : x.done, unit: pts ? 'points' : 'decades' })) };
     }
     return {
-      phase: 'game', host, you, mode: G.mode || 'cards', modeLabel: MODES[G.mode || 'cards'], roundNo: G.roundNo, total: pts ? G.pointSongs : 0, status: st,
+      phase: 'game', host, you, chars, mode: G.mode || 'cards', modeLabel: MODES[G.mode || 'cards'], roundNo: G.roundNo, total: pts ? G.pointSongs : 0, status: st,
       buzz: r && r.buzz ? { name: r.buzz.name, color: r.buzz.color } : null, locked: (r && r.locked) || [],
       votes: voteOpen().length ? { open: voteOpen(), need: voteNeed(), all: voters().length, by: Object.fromEntries(voteOpen().map(k => [k, votesFor(k)])),
         names: Object.fromEntries(voteOpen().map(k => [k, votesFor(k).map(voterName)])), go: vote.go ? { k: vote.go.k, left: voteLeft() } : null } : null,
@@ -809,6 +839,8 @@
       log(`Nobody got “${r.song.title}” (${r.song.year})`);
     }
     recordRound(r);
+    if (p && (r.result === 'filled' || r.result === 'partial')) fx('decade', p.name, dLabel(d));
+    else if (p && r.result !== 'nobody') fx('token', p.name);
     checkWin(); saveG(); render();
   }
 
@@ -1352,6 +1384,7 @@
           <div class="row"><input readonly value="${esc(link)}"><button class="btn primary" data-act="copyInvite">Copy</button></div></div>
         <div class="field"><span>In the game (${roster.length})</span></div>
         <ul class="glist">${roster.map((x, i) => `<li><span class="dot" style="--c:${COLORS[i % COLORS.length]}"></span>${esc(x.name)}${x.gid === 'host' ? ' <span class="muted small">host</span>' : ''}</li>`).join('')}</ul>
+        ${window.NDChars ? '<div class="field"><span>Your character (everyone picks their own when they join)</span></div><div id="chbuild"></div>' : ''}
         <p class="note">Everyone, you included, hears the same 30-second clip in their own browser, on a loop until you move on, so there's no stream delay. Whoever knows it taps <b>BUZZ</b> (or presses <b>Space</b>): the song stops for everyone and their name pops up. <b>Reveal</b>, <b>Skip</b> and <b>Next song</b> are votes: when most of the room has voted it goes after 5 seconds, or 15 while someone is answering (untick to wait). A buzz stops any countdown. Scoring stays with you. Tap an emoji to react to the song or someone's guess.</p>`
       : st === 'error' ? `<p class="note bad">Could not start online play (${esc(ui.onlineErr || '')}). <button class="btn tiny" data-act="goOnline">Try again</button></p>`
       : '<p class="note">Starting online play…</p>'}
@@ -1800,6 +1833,7 @@
     deckMemo = {};
     try { renderInner(app); } finally { deckMemo = null; }
     if (isOnline() && NDOnline.isHosting()) NDOnline.sync(onlineState());
+    if (window.NDChars) { NDChars.mount(); hostStrip(); }
   }
   let shown = '';
   function renderInner(app) {
