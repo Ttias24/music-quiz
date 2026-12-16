@@ -40,6 +40,7 @@ js/years.js         Finds each song's first-release year (MusicBrainz + Spotify)
 js/config.js        Optional: your Spotify Client ID
 js/online.js        Online play: host lobby, invite links, player screen, buzzing
 js/chars.js         Online characters: builder, animations, the strip at the bottom
+tools/stamp.py      Version stamps for the file links (run before committing css/js changes)
 js/vendor/qrcode.js QR code generator (MIT, Kazuhiko Arase)
 js/vendor/supabase/ supabase-js 2.49.4 (MIT), loaded only for online play
 fonts/              Barlow + Barlow Condensed (SIL Open Font License)
@@ -159,3 +160,7 @@ Then open <http://127.0.0.1:8123/> (Spotify does not accept `localhost`, only `1
 ## Publish (GitHub Pages)
 
 Settings → Pages → **Deploy from a branch** → `main` / `(root)`. Every push to `main` updates the site.
+
+GitHub Pages lets browsers keep files for 10 minutes, so after changing anything in `css/` or `js/`, run
+`python tools/stamp.py` before committing. It puts a new `?v=` stamp on every file link in `index.html`, and a
+normal reload then picks up the new files.
