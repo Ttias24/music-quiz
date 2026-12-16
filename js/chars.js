@@ -209,7 +209,7 @@ const GLOVES = {
   mitten: { label: 'Mitten', svg: `<ellipse cx="-6" cy="-1.5" rx="2.8" ry="3.6" ${A}/><ellipse rx="6.6" ry="7.4" ${A}/><rect x="-5.5" y="-12" width="11" height="5" rx="2" fill="#fff"/>` },
   boxing: { label: 'Boxing glove', svg: `<rect x="-4.5" y="-13" width="9" height="6" rx="1.5" fill="#fff" stroke="#bbb"/><circle r="8.2" fill="#e5313a" stroke="#9e1a22" stroke-width="1.4"/><ellipse cx="-2.5" cy="-3" rx="2.5" ry="1.6" fill="#fff" opacity=".45"/>` },
   paw: { label: 'Paw', svg: `<circle r="6.5" style="fill:var(--c);stroke:var(--c2)" stroke-width="1.5"/><circle cx="-3" cy="2.6" r="1.4" fill="#ff9ab8"/><circle cx="0" cy="3.8" r="1.4" fill="#ff9ab8"/><circle cx="3" cy="2.6" r="1.4" fill="#ff9ab8"/><ellipse cx="0" cy="-1" rx="2.6" ry="2" fill="#ff9ab8"/>` },
-  claw: { label: 'Robot claw', svg: `<path d="M-1 -2 Q-8 2 -4 9 M1 -2 Q8 2 4 9" stroke="#9aa1b5" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="-3.5" y="-10" width="7" height="8" rx="1.5" fill="#7d8499"/>` },
+  claw: { label: 'Robot claw', svg: `<path d="M-2 2 Q-9 6 -5 13 M2 2 Q9 6 5 13" stroke="#9aa1b5" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="-5.6" y="-9" width="11.2" height="12.5" rx="2.6" fill="#7d8499"/><rect x="-5.6" y="-4" width="11.2" height="2" fill="#5f6578"/><circle cy="2" r="1.6" fill="#c3c8d6"/>` },   // the housing covers the arm's end
 };
 const dome = (fill, extra = '') => `<path d="M17 148 L17 140 Q28 129 39 140 L39 148 Z" ${fill}/>${extra}`;
 const shine = o => `<path d="M22 137 Q26 134 31 134" stroke="#fff" stroke-width="2" opacity="${o}" fill="none" stroke-linecap="round"/>`;
@@ -321,9 +321,9 @@ function charSVG(cfg, uid, vb = '0 0 150 160') {
   const arm = (cls, d) => `<g class="arm ${cls}"><path d="${d}" fill="none" style="stroke:var(--c2)" stroke-width="8.6" stroke-linecap="round"/><path d="${d}" fill="none" style="stroke:var(--c)" stroke-width="6" stroke-linecap="round"/></g>`;
   const mouths = Object.entries(MOUTHS).map(([k, s]) => `<g class="m m-${k}">${s}</g>`).join('');
   return `<svg class="chsvg ${LOOKS[cfg.look].glow || ''}" viewBox="${vb}" xmlns="http://www.w3.org/2000/svg">
+  <g class="hop"><g class="bob"><g class="back">${part(N.back, uid)}</g></g></g>
   <g class="btn"><g class="cap">${B.cap}</g>${part(B.base, uid)}</g>
   <g class="hop"><g class="bob">
-    <g class="back">${part(N.back, uid)}</g>
     ${arm('armLb', 'M60 112 Q38 108 29 130')}${arm('armRb', 'M116 112 Q132 116 135 138')}
     <path d="${BODY}" style="fill:var(--c)"/>
     <ellipse cx="73" cy="55" rx="10" ry="5" fill="#fff" opacity=".16" transform="rotate(-32 73 55)"/>
@@ -374,7 +374,7 @@ function clampPupil(e, L, dx, dy, ph) {
 function thumb(cfg, vb, face = MOODS.normal) {
   const wrap = document.createElement('div'); setVars(wrap, cfg); wrap.style.display = 'contents';
   wrap.innerHTML = charSVG(cfg, 't' + (++UID), vb);
-  const svg = wrap.querySelector('svg'); svg.querySelector('.bob').style.animation = 'none';
+  const svg = wrap.querySelector('svg'); svg.querySelectorAll('.bob').forEach(b => { b.style.animation = 'none'; });
   applyFaceTo(svg, cfg, face);
   if (face.cross) SHAPES[cfg.shape].eyes.slice(0, 2).forEach((e, i) => { const m = LOOKS[cfg.look].m(e)[0]; svg.querySelectorAll('.pupil')[i].setAttribute('transform', `translate(${e.x + (i ? -m : m)} ${e.y})`); });
   return wrap;
@@ -396,8 +396,8 @@ class Char {
     this.el.innerHTML = '<div class="behind"></div>' + charSVG(this.cfg, this.uid) + '<div class="fx"></div><div class="name"></div>';
     this.el.querySelector('.name').textContent = this.name;
     const q = s => this.el.querySelector(s);
-    this.svg = q('svg'); this.fx = q('.fx'); this.behind = q('.behind'); this.hopG = q('.hop'); this.cap = q('.cap'); this.slot = q('.starslot');
-    this.svg.querySelector('.bob').style.animationDelay = `-${rnd(0, 2.8).toFixed(2)}s`;
+    this.svg = q('svg'); this.fx = q('.fx'); this.behind = q('.behind'); this.hopG = [...this.el.querySelectorAll('.hop')]; this.cap = q('.cap'); this.slot = q('.starslot');
+    const delay = `-${rnd(0, 2.8).toFixed(2)}s`; this.svg.querySelectorAll('.bob').forEach(b => { b.style.animationDelay = delay; });
     this.arms = { L: [q('.armLb'), q('.armLf')], R: [q('.armRb'), q('.armRf')] };
     this.arms.L.forEach(a => a.style.transformOrigin = '56px 114px');
     this.arms.R.forEach(a => a.style.transformOrigin = '120px 114px');
@@ -462,7 +462,11 @@ class Char {
     this.cap.getAnimations().forEach(a => a.cancel());
     this.cap.animate([{ transform: `translateY(${from}px)` }, { transform: `translateY(${y}px)` }], { duration: dur, easing, fill: 'forwards' });
   }
-  body(frames, dur, easing = 'ease-out', fill = 'none') { this.hopG.getAnimations().forEach(a => a.cancel()); return this.hopG.animate(frames, { duration: dur, easing, fill }); }
+  body(frames, dur, easing = 'ease-out', fill = 'none') {   // both hop groups (the back clothing and the rest) move as one
+    let main = null;
+    for (const g of this.hopG) { g.getAnimations().forEach(a => a.cancel()); const a = g.animate(frames, { duration: dur, easing, fill }); main = main || a; }
+    return main;
+  }
   jump(h = 12, dur = 560) { return this.body([{ transform: 'translateY(0) scale(1,1)' }, { transform: `translateY(-${h}px) scale(.95,1.06)`, offset: .35 }, { transform: 'translateY(0) scale(1.07,.93)', offset: .75 }, { transform: 'translateY(0) scale(1,1)' }], dur); }
   async run(fn) {
     const id = ++this.seq; const w = async ms => { await sleep(ms); if (this.seq !== id) throw 0; };
