@@ -29,8 +29,8 @@ window.NDOnline = (() => {
       <div class="react-btns">${REACTS.map(e => `<button class="react-btn" ${attr} data-e="${e}" aria-label="React with ${e}" ${off ? 'disabled' : ''}>${e}</button>`).join('')}</div>
       <div class="react-tally">${rows.join('<span class="rt-sep"></span>')}</div></div>`;
   }
-  // The vote line: a countdown and who voted. Its room is kept even when empty.
-  const voteLineHTML = (go, hint) => `<div class="vote-line"><div class="vote-go${go ? '' : ' idle'}">${go || '&nbsp;'}</div><div class="vote-who">${hint || '&nbsp;'}</div></div>`;
+    // One short line: the countdown (when one runs) and who voted, so no big empty box sits under the buttons.
+  const voteLineHTML = (go, hint) => `<div class="vote-line"><div class="vote-who${go ? ' go' : ''}">${go ? go + (hint ? `<span class="vote-sep"> · </span>${hint}` : '') : hint || '&nbsp;'}</div></div>`;
   let floats = 0;
   function floatReact(e, from, to) {
     if (!REACTS.includes(e) || floats > 24) return;

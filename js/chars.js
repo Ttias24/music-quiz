@@ -738,7 +738,7 @@ function sizeBar() {
   const gap = Math.max(8, Math.min(40, fw * .025));
   const w = Math.max(54, Math.min(112, (fw - 24 - gap * (n - 1)) / n, innerHeight * .16));
   bar.style.setProperty('--gap', gap + 'px'); bar.style.setProperty('--w', w + 'px');
-  document.body.style.setProperty('--chbar-h', Math.round(w * 160 / 150 + 22) + 'px');
+  document.body.style.setProperty('--chbar-h', Math.round(w * 172 / 150 + 30) + 'px');   // hats stick up a little
 }
 addEventListener('resize', sizeBar);
 // list: [{ key, name, cfg, mood, you }] in the order they should stand. An empty list hides the strip.

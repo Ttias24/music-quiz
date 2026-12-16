@@ -1846,7 +1846,19 @@
     try { renderInner(app); } finally { deckMemo = null; }
     if (isOnline() && NDOnline.isHosting()) NDOnline.sync(onlineState());
     if (window.NDChars) { NDChars.mount(); hostStrip(); }
+    fitLog();
   }
+  // With the characters at the bottom, the Latest list stops above them and scrolls inside instead.
+  function fitLog() {
+    const ol = document.querySelector('.card.log ol');
+    if (!ol) return;
+    const bar = document.body.classList.contains('has-chbar') ? parseFloat(getComputedStyle(document.body).getPropertyValue('--chbar-h')) || 0 : 0;
+    if (!bar) { ol.style.maxHeight = ''; ol.style.overflowY = ''; return; }
+    const top = ol.getBoundingClientRect().top + window.scrollY;
+    ol.style.maxHeight = Math.max(110, innerHeight - bar - 28 - top) + 'px';
+    ol.style.overflowY = 'auto';
+  }
+  window.addEventListener('resize', fitLog);
   let shown = '';
   function renderInner(app) {
     const scr = ui.screen === 'setup' || !G ? 'setup' : 'game';
