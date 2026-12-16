@@ -81,6 +81,7 @@ window.NDOnline = (() => {
         if (c !== ch || key === 'host') return;
         setTimeout(() => { if (c !== ch) return; rebuild(); if (lastState) post({ t: 'state', s: lastState }, key); h.onHello && h.onHello(key); }, 300);
       });
+      c.on('broadcast', { event: 'p' }, ({ payload }) => { if (c === ch && payload && window.NDChars) NDChars.pointer(payload.n, +payload.x, +payload.y); });
       c.on('broadcast', { event: 'g' }, ({ payload }) => {
         if (c !== ch || !payload || typeof payload !== 'object') return;
         if (payload.t === 'hi') { rebuild(); if (lastState) post({ t: 'state', s: lastState }, payload.from); return; }
@@ -176,6 +177,7 @@ window.NDOnline = (() => {
     try { client = await sb(); } catch (e) { return lost(e.message); }
     await leave(client);
     const c = gch = client.channel(roomName(joinId()), { config: { broadcast: { self: false }, presence: { key: gid } } });
+    c.on('broadcast', { event: 'p' }, ({ payload }) => { if (c === gch && payload && window.NDChars) NDChars.pointer(payload.n, +payload.x, +payload.y); });
     c.on('broadcast', { event: 'h' }, ({ payload }) => { if (c === gch && payload && (!payload.to || payload.to === gid)) onHostMsg(payload); });
     c.on('presence', { event: 'sync' }, () => {
       if (c !== gch) return;
@@ -207,10 +209,12 @@ window.NDOnline = (() => {
   function guestStrip() {
     if (!window.NDChars) return;
     const s = g.s;
-    if (g.status !== 'in' || !s) return NDChars.setStrip([]);
-    const names = s.phase === 'game' ? s.players.map(p => p.name) : (s.lobby || []);
-    const ch = s.chars || {};
-    NDChars.setStrip(names.map(n => ({ key: n, name: n, cfg: (ch[n] || {}).cfg, mood: (ch[n] || {}).mood, you: n === myName() })));
+    const ch = (s && s.chars) || {};
+    const taken = {};
+    for (const [n, x] of Object.entries(ch)) if (n !== myName() && x && x.cfg && x.cfg.color) taken[x.cfg.color] = n;
+    NDChars.setTaken(taken);
+    if (g.status !== 'in' || !s || s.phase !== 'game') return NDChars.setStrip([]);   // the strip only shows once the game is on
+    NDChars.setStrip(s.players.map(p => ({ key: p.name, name: p.name, color: p.color, cfg: (ch[p.name] || {}).cfg, mood: (ch[p.name] || {}).mood, you: p.name === myName() })));
   }
   const toHost = payload => { if (gch && g.status === 'in') gch.send({ type: 'broadcast', event: 'g', payload: { ...payload, from: gid } }).catch(() => {}); };
 
@@ -322,8 +326,8 @@ window.NDOnline = (() => {
       body = `<section class="card join-card">
         <h1>You're in!</h1>
         <p class="muted">Waiting for ${esc(s.host || 'the host')} to start the game.</p>
-        <h3>Players</h3><ul class="glist">${(s.lobby || []).map(n => `<li>${esc(n)}</li>`).join('')}</ul>
-        ${window.NDChars ? '<h3>Your character</h3><p class="muted small">Everyone sees it at the bottom of the screen during the game.</p><div id="chbuild"></div>' : ''}</section>`;
+        <h3>Players</h3><ul class="glist">${(s.lobby || []).map(n => `<li>${esc(n)}</li>`).join('')}</ul></section>
+        ${window.NDChars ? '<section class="card chcard"><h2>Your character</h2><p class="muted small">Everyone sees it at the bottom of the screen during the game. Click it to change its mood.</p><div id="chbuild"></div></section>' : ''}`;
     } else body = guestGameHTML(s);
     window.NDMorph.morph(app, `${top}<main class="main">${body}</main>${s && s.over && g.status === 'in' && s.phase === 'game' ? guestOverHTML(s) : ''}`);   // in place: no blinking
     if (focused) { const i = $('#g-name'); if (i) i.focus(); }
@@ -429,6 +433,14 @@ window.NDOnline = (() => {
       <div class="finallist">${o.rows.map((p, i) => `<div class="finalrow" style="--c:${p.color}"><span class="place">${medal[i] || i + 1}</span><span class="fname">${esc(p.name)}</span><span class="fstat"><b>${p.score}</b><small>${esc(p.unit)}</small></span></div>`).join('')}</div>
       <p class="muted small">Waiting for the host…</p></div></div>`;
   }
+
+  // Your pointer, so the others see where your character looks (NDChars decides how often).
+  function sendPointer(x, y) {
+    const c = hosting ? ch : g.status === 'in' ? gch : null;
+    if (!c) return;
+    c.send({ type: 'broadcast', event: 'p', payload: { n: hosting ? h.hostName() : myName(), x, y } }).catch(() => {});
+  }
+  if (window.NDChars) NDChars.onPointer(sendPointer);
 
   return { host, stop, send, sync, guests, isHosting, configured, inviteUrl, rid, joinId, isGuest: () => !!joinId(), startGuest, reactBarHTML, floatReact, voteLineHTML };
 })();

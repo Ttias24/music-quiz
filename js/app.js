@@ -247,8 +247,15 @@
     }
     if (S.source === 'spotify' && !SpotifyApi.isConnected()) return flash('Connect Spotify first, or switch to Quick previews.', 'bad');
     stopPlayback();
+    // Online, each player keeps their character's colour on the board too (if two picked the same, the later one gets a free colour).
+    const usedC = new Set();
+    const colorFor = i => {
+      const c = roster && window.NDChars ? (lookOf(roster[i].gid).cfg || {}).color : null;
+      const pickC = c && !usedC.has(c) ? c : COLORS.find(x => !usedC.has(x)) || COLORS[i % COLORS.length];
+      usedC.add(pickC); return pickC;
+    };
     G = {
-      players: names.map((name, i) => ({ id: 'p' + i, name, color: COLORS[i % COLORS.length], cards: {}, tokens: 0, points: 0, won: [], gid: roster ? roster[i].gid : undefined })),
+      players: names.map((name, i) => ({ id: 'p' + i, name, color: colorFor(i), cards: {}, tokens: 0, points: 0, won: [], gid: roster ? roster[i].gid : undefined })),
       mode: MODES[S.mode] ? S.mode : 'cards',
       need: +S.need || 1,
       answerRule: S.answerRule === 'both' ? 'both' : 'either',
@@ -323,9 +330,11 @@
   function hostStrip() {
     if (!window.NDChars) return;
     if (!isOnline() || !NDOnline.isHosting()) return NDChars.setStrip([]);
-    const inGame = G && ui.screen === 'game';
-    const list = inGame ? G.players.filter(p => p.gid).map(p => ({ name: p.name, gid: p.gid })) : onlineRoster();
-    NDChars.setStrip(list.map(x => ({ key: x.name, name: x.name, ...lookOf(x.gid), you: x.gid === 'host' })));
+    const taken = {};
+    for (const x of onlineRoster()) if (x.gid !== 'host' && (lookOf(x.gid).cfg || {}).color) taken[lookOf(x.gid).cfg.color] = x.name;
+    NDChars.setTaken(taken);
+    if (!(G && ui.screen === 'game')) return NDChars.setStrip([]);   // the strip only shows once the game is on
+    NDChars.setStrip(G.players.filter(p => p.gid).map(p => ({ key: p.name, name: p.name, color: p.color, ...lookOf(p.gid), you: p.gid === 'host' })));
   }
   function onlinePlayer(gid, name) {
     return G && (G.players.find(p => p.gid === gid) || G.players.find(p => p.name === name));
@@ -1384,7 +1393,6 @@
           <div class="row"><input readonly value="${esc(link)}"><button class="btn primary" data-act="copyInvite">Copy</button></div></div>
         <div class="field"><span>In the game (${roster.length})</span></div>
         <ul class="glist">${roster.map((x, i) => `<li><span class="dot" style="--c:${COLORS[i % COLORS.length]}"></span>${esc(x.name)}${x.gid === 'host' ? ' <span class="muted small">host</span>' : ''}</li>`).join('')}</ul>
-        ${window.NDChars ? '<div class="field"><span>Your character (everyone picks their own when they join)</span></div><div id="chbuild"></div>' : ''}
         <p class="note">Everyone, you included, hears the same 30-second clip in their own browser, on a loop until you move on, so there's no stream delay. Whoever knows it taps <b>BUZZ</b> (or presses <b>Space</b>): the song stops for everyone and their name pops up. <b>Reveal</b>, <b>Skip</b> and <b>Next song</b> are votes: when most of the room has voted it goes after 5 seconds, or 15 while someone is answering (untick to wait). A buzz stops any countdown. Scoring stays with you. Tap an emoji to react to the song or someone's guess.</p>`
       : st === 'error' ? `<p class="note bad">Could not start online play (${esc(ui.onlineErr || '')}). <button class="btn tiny" data-act="goOnline">Try again</button></p>`
       : '<p class="note">Starting online play…</p>'}
@@ -1452,6 +1460,7 @@
     return `${topbar()}<main class="main">
       <div class="hero"><h1>Name the tune. <em>${S.mode === 'cards' ? 'Collect the decades.' : 'Score the points.'}</em></h1>
         <p>${S.mode === 'cards' ? 'A song plays, nobody sees what it is. First to name it and its decade claims the card. Fill a card for every decade to win.' : 'A song plays, nobody sees what it is. Everyone writes down artist, title and year. One point for each one you get right.'}</p></div>
+      ${S.online && ui.onlineStatus === 'on' && window.NDChars ? '<section class="card chcard"><h2>Your character</h2><p class="muted small">Everyone picks their own when they join. The whole room shows at the bottom of the screen once the game starts. Click yours to change its mood.</p><div id="chbuild"></div></section>' : ''}
       <div class="setup-grid">
         <section class="card"><h2><span class="step">1</span>Players</h2>
           <div class="seg" role="group" aria-label="Where are the players?">

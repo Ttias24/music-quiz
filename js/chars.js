@@ -688,12 +688,16 @@ function chipRow(title, key, table, vb) {
   }
   return box;
 }
+let taken = {};   // colour -> name of the player who has it
+function setTaken(map) { const j = JSON.stringify(map || {}); if (j === JSON.stringify(taken)) return; taken = JSON.parse(j); renderOpts(); }
 function swRow(title, key, list) {
   const box = document.createElement('div'); box.className = 'opt';
   box.innerHTML = `<h3>${title}</h3><div class="swatches"></div>`;
   for (const c of list) {
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'sw' + (mine.cfg[key] === c ? ' on' : ''); b.style.background = c; b.title = c;
-    b.onclick = () => setMine({ ...mine.cfg, [key]: c });
+    const who = key === 'color' && mine.cfg.color !== c ? taken[c] : null;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'sw' + (mine.cfg[key] === c ? ' on' : '') + (who ? ' taken' : ''); b.style.background = c;
+    b.title = who ? `Taken by ${who}` : c; if (who) b.dataset.who = who;
+    b.onclick = () => { if (!who) setMine({ ...mine.cfg, [key]: c }); };
     box.querySelector('.swatches').append(b);
   }
   return box;
@@ -711,16 +715,11 @@ function renderOpts() {
 function builderEl() {
   if (buildEl) return buildEl;
   buildEl = document.createElement('div'); buildEl.id = 'chbuild'; buildEl.className = 'chbuild'; buildEl.setAttribute('data-own', '');
-  buildEl.innerHTML = `<div class="chb-side"><div class="chb-prev"><div class="chb-hint">Click it to change its mood</div></div>
-    <div class="chb-tests"><button type="button" class="btn tiny" data-t="buzz">Buzz</button><button type="button" class="btn tiny" data-t="late">Too late</button><button type="button" class="btn tiny" data-t="decade">Eat a star</button><button type="button" class="btn tiny" data-t="token">Cheer</button></div></div>
+  buildEl.innerHTML = `<div class="chb-side"><div class="chb-prev"><div class="chb-hint">Click it to change its mood</div></div></div>
     <div class="chb-opts"></div>`;
   optsEl = buildEl.querySelector('.chb-opts');
   preview = new Char(mine.cfg, '', { you: true }); preview.setMood(mine.mood); preview.onMood = m => setMine(null, m);
   buildEl.querySelector('.chb-prev').append(preview.el);
-  buildEl.querySelector('.chb-tests').onclick = e => {
-    const t = e.target.closest('[data-t]'); if (!t) return;
-    const k = t.dataset.t; k === 'buzz' ? preview.buzzFirst() : k === 'late' ? preview.buzzLate(pick(['sad', 'palm', 'grump'])) : k === 'decade' ? preview.decade(pick(Object.keys(DEC))) : preview.token();
-  };
   renderOpts();
   return buildEl;
 }
@@ -748,7 +747,8 @@ function setStrip(list) {
   const want = new Set(list.map(x => x.key));
   for (const [k, c] of strip) if (!want.has(k)) { c.el.remove(); chars.delete(c); strip.delete(k); }
   list.forEach((x, i) => {
-    const cfg = x.you ? mine.cfg : valid(x.cfg), mood = x.you ? mine.mood : validMood(x.mood);
+    let cfg = x.you ? mine.cfg : valid(x.cfg); if (hex(x.color)) cfg = { ...cfg, color: x.color };   // the game's colour for this player wins
+    const mood = x.you ? mine.mood : validMood(x.mood);
     let c = strip.get(x.key);
     if (!c) { c = new Char(cfg, x.name, { you: !!x.you }); if (x.you) c.onMood = m => setMine(null, m); strip.set(x.key, c); }
     else if (JSON.stringify(c.cfg) !== JSON.stringify(cfg)) { c.cfg = cfg; c.render(); c.el.querySelector('.name').textContent = x.name; }
@@ -776,12 +776,28 @@ const mouse = { x: innerWidth / 2, y: innerHeight / 2 };
 addEventListener('pointermove', e => { mouse.x = e.clientX; mouse.y = e.clientY; }, { passive: true });
 function lookAtAll(target) {
   const p = target.headPoint(), now = performance.now();
-  for (const c of strip.values()) if (c !== target && !c.you) { c.ptrT = { x: p.x + rnd(-20, 20), y: p.y + rnd(-15, 15) }; c.ptrNext = now + rnd(1500, 2300); }
+  for (const c of strip.values()) if (c !== target && !c.you) { c.ptrT = { x: p.x + rnd(-20, 20), y: p.y + rnd(-15, 15) }; c.holdUntil = c.ptrNext = now + rnd(1500, 2300); }
 }
+// Other players' pointers, as fractions of their screen. Their eyes glide there; without news they look around.
+function pointer(key, fx, fy) {
+  const c = strip.get(key); if (!c || c.you || !(fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1)) return;
+  c.remote = { x: fx * innerWidth, y: fy * innerHeight, at: performance.now() };
+}
+// Sending your own pointer: only while the strip is up and the pointer moved, and slower the more players there are,
+// so the whole room stays far below the online service's message limit (about 60 messages a second at most).
+let onPtr = null, ptrSent = { x: -1, y: -1, at: 0 };
+setInterval(() => {
+  if (!onPtr || !strip.size || document.hidden) return;
+  const n = Math.max(2, strip.size), gap = 1000 / Math.min(4, 60 / (n * n)), now = performance.now();
+  const fx = Math.round(mouse.x / innerWidth * 1000) / 1000, fy = Math.round(mouse.y / innerHeight * 1000) / 1000;
+  if (now - ptrSent.at < gap || Math.hypot(fx - ptrSent.x, fy - ptrSent.y) < .03) return;
+  ptrSent = { x: fx, y: fy, at: now }; onPtr(fx, fy);
+}, 125);
 function tick(now) {
   for (const c of chars) {
     if (!c.you) {
-      if (now > c.ptrNext) { c.ptrT = { x: rnd(innerWidth * .15, innerWidth * .85), y: rnd(innerHeight * .1, innerHeight * .6) }; c.ptrNext = now + rnd(1500, 4500); }
+      if (c.remote && now > (c.holdUntil || 0) && now - c.remote.at < 8000) { c.ptrT = c.remote; c.ptrNext = now + 1500; }
+      else if (now > c.ptrNext) { c.ptrT = { x: rnd(innerWidth * .15, innerWidth * .85), y: rnd(innerHeight * .1, innerHeight * .6) }; c.ptrNext = now + rnd(1500, 4500); }
       c.ptr.x += (c.ptrT.x - c.ptr.x) * .06; c.ptr.y += (c.ptrT.y - c.ptr.y) * .06;
     }
     c.look(c.you ? mouse : c.ptr);
@@ -793,5 +809,6 @@ requestAnimationFrame(tick);
 return {
   mine: () => ({ cfg: mine.cfg, mood: mine.mood }), onChange: f => { onMine = f; },
   valid, validMood, mount, setStrip, play, has: k => strip.has(k), REACTS,
+  setTaken, pointer, onPointer: f => { onPtr = f; },
 };
 })();
