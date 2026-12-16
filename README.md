@@ -39,6 +39,7 @@ js/spotify.js       Spotify login (PKCE), search, playback, playlists
 js/years.js         Finds each song's first-release year (MusicBrainz + Spotify)
 js/config.js        Optional: your Spotify Client ID
 js/online.js        Online play: host lobby, invite links, player screen, buzzing
+js/chars.js         Online characters: builder, animations, the strip at the bottom
 js/vendor/qrcode.js QR code generator (MIT, Kazuhiko Arase)
 js/vendor/supabase/ supabase-js 2.49.4 (MIT), loaded only for online play
 fonts/              Barlow + Barlow Condensed (SIL Open Font License)
@@ -71,6 +72,13 @@ the room has voted, it happens after 5 seconds (15 seconds while someone who buz
 untick to wait a bit; if everyone votes it happens right away. A buzz stops any countdown and clears the votes. A skipped song is shown, nobody scores it, then you vote for the next one. Scoring (who got it) stays
 with the host. Everyone can tap an emoji (😍 🔥 😂 😱 👏 🥲 💃 🤯) to react to the song, or to the guess of
 whoever buzzed or won it.
+
+**Characters.** In the lobby everyone builds a little character: colour (one per player, and it's their board
+colour too), accent, eye shape and look, hat, neckwear, hands and button. Click your character to set its mood.
+Once the game starts the whole room stands at the bottom of every screen. Buzzing first makes yours press its
+button (each button has its own effect: confetti, pixels, paint, spores, money, a siren or an explosion);
+buzzing just too late gets a sad, facepalm or grumpy reaction; winning a decade card has it eat a star with the
+decade on it; a token gets a cheer; emojis rise from the sender's head. Its eyes follow its player's pointer.
 Messages go through a temporary
 [Supabase](https://supabase.com) Realtime channel (free plan); nothing is stored, and the room is gone when everyone
 leaves. The project's address and publishable key are in `js/config.js`.

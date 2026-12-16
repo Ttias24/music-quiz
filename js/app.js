@@ -351,6 +351,7 @@
     if (!p || (r.locked || []).includes(p.name) || blockedNow(p.id)) return;
     r.buzz = { pid: p.id, name: p.name, color: p.color, at: Date.now() };
     fx('buzz', p.name);
+    setTimeout(render, 2100);   // the 2-second "too late" window closes
     log(`${p.name} buzzed`);
     saveG(); voteReset(); pausePlayback(); render();   // a buzz stops any countdown and starts the votes over
   }
@@ -365,7 +366,8 @@
     const r = G.round, st = r ? r.status : 'idle';
     const playing = st === 'playing' && !r.buzz;
     const locked = playing && (r.locked || []).includes(me.name), blocked = playing && blockedNow(me.id);
-    const ok = playing && !locked && !blocked;
+    const late = st === 'playing' && r.buzz && r.buzz.pid !== me.id && Date.now() - (r.buzz.at || 0) < 2000;   // just too late still counts: a disappointed character
+    const ok = (playing && !locked && !blocked) || late;
     const why = blocked ? "someone spent tokens: you can't answer this one" : locked ? 'wrong answer this round'
       : st === 'playing' ? (r.buzz ? 'someone is answering' : 'or press Space') : st === 'revealed' ? 'wait for the next song' : 'wait for the song';
     return `<button class="buzz host" data-act="hostBuzz" ${ok ? '' : 'disabled'}>${blocked ? 'Blocked' : locked ? 'Locked out' : 'BUZZ'}<small>${why}</small></button>`;
@@ -476,7 +478,7 @@
     r.reacts = r.reacts || {};
     const t = r.reacts[to || 'song'] = r.reacts[to || 'song'] || {};
     t[e] = (t[e] || 0) + 1;
-    NDOnline.send({ t: 'react', e, from: name, to: toName });
+    NDOnline.send({ t: 'react', e, from: name, at: toName });   // not "to": that field sends a message to one player only
     if (!(window.NDChars && NDChars.play(name, 'emoji', e))) NDOnline.floatReact(e, name, toName);
     saveG(); render();
   }
@@ -2014,7 +2016,7 @@
       if (st === 'idle' || (st === 'revealed' && G.round.winner !== undefined)) newSong();
       else if (st === 'playing') reveal();
     } else if (e.key === ' ') {
-      if (isOnline() && st === 'playing' && (G.mode || 'cards') === 'cards' && !G.round.buzz) { e.preventDefault(); hostBuzz(); return; }
+      if (isOnline() && st === 'playing' && (G.mode || 'cards') === 'cards' && (!G.round.buzz || Date.now() - (G.round.buzz.at || 0) < 2000)) { e.preventDefault(); hostBuzz(); return; }
       if (st === 'playing' || st === 'revealed') { e.preventDefault(); ui.playing ? pausePlayback() : resumePlayback(); }
     } else if (e.key.toLowerCase() === 'u') undo();
   });

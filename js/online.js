@@ -236,7 +236,7 @@ window.NDOnline = (() => {
     } else if (m.t === 'pause') audio.pause();
     else if (m.t === 'resume') { if (audio.src && m.n === curRound) audio.play().catch(() => { g.needTap = true; renderGuest(); }); }
     else if (m.t === 'stop') { audio.pause(); audio.removeAttribute('src'); }
-    else if (m.t === 'react') { if (!(window.NDChars && NDChars.play(m.from, 'emoji', m.e))) floatReact(m.e, m.from, m.to); }
+    else if (m.t === 'react') { if (!(window.NDChars && NDChars.play(m.from, 'emoji', m.e))) floatReact(m.e, m.from, m.at); }
     else if (m.t === 'fx' && window.NDChars) NDChars.play(m.who, m.k, m.a, m.w);
   }
 
@@ -314,6 +314,7 @@ window.NDOnline = (() => {
         <label class="field"><span>Your name</span><input id="g-name" value="${esc(g.name)}" maxlength="24" autocomplete="off" placeholder="Name"></label>
         <button class="btn primary big" data-g="join">Join ▶</button></section></main>`;
       const i = $('#g-name'); i.focus(); i.onkeydown = e => { if (e.key === 'Enter') $('[data-g="join"]').click(); };
+      if (window.NDChars) NDChars.setStrip([]);   // changing your name takes you out of the room for a moment
       return;
     }
     const s = g.s;
