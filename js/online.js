@@ -328,7 +328,7 @@ window.NDOnline = (() => {
         <h1>You're in!</h1>
         <p class="muted">Waiting for ${esc(s.host || 'the host')} to start the game.</p>
         <h3>Players</h3><ul class="glist">${(s.lobby || []).map(n => `<li>${esc(n)}</li>`).join('')}</ul></section>
-        ${window.NDChars ? '<section class="card chcard"><h2>Your character</h2><p class="muted small">Everyone sees it at the bottom of the screen during the game. Click it to change its mood.</p><div id="chbuild"></div></section>' : ''}`;
+        ${window.NDChars ? '<section class="card chcard"><h2>Your character</h2><div id="chbuild"></div></section>' : ''}`;
     } else body = guestGameHTML(s);
     window.NDMorph.morph(app, `${top}<main class="main">${body}</main>${s && s.over && g.status === 'in' && s.phase === 'game' ? guestOverHTML(s) : ''}`);   // in place: no blinking
     if (focused) { const i = $('#g-name'); if (i) i.focus(); }

@@ -128,3 +128,17 @@ body.has-chbar #toast { bottom: calc(var(--chbar-h, 140px) + 12px); }
 .chb-opts .chip.on { border-color: var(--accent); }
 .chb-opts .chip.on span { color: var(--text); }
 @media (max-width: 420px) { .chb-opts .chips { grid-template-columns: repeat(4, 1fr); } }
+
+/* The lobby card: just your character; the designer opens in a pop-up */
+.chmini { display: flex; align-items: center; gap: 18px; margin: 6px 0 2px; text-align: left; }
+.chmini-prev { flex: none; width: 120px; height: 132px; display: flex; align-items: flex-end; justify-content: center; background: var(--surface-2, #262938); border: 1px solid var(--line, #363a4f); cursor: pointer; transition: border-color .15s; }
+.chmini-prev:hover { border-color: var(--accent); }
+.chmini-prev .ch { --w: 96px; }
+.chmini-txt p { margin: 8px 0 0; }
+.overlay.chdlg { z-index: 60; }
+.overlay.chdlg[hidden] { display: none; }
+.modal.chmodal { max-width: 1000px; padding: 18px 20px; }
+.chmodal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.chmodal-head h2 { margin: 0; }
+.chmodal .chb-side { top: 0; }
+body.chdlg-open { overflow: hidden; }

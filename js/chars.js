@@ -388,7 +388,7 @@ class Char {
     this.ptr = { x: innerWidth / 2, y: innerHeight / 3 }; this.ptrT = { ...this.ptr }; this.ptrNext = 0;
     this.el = document.createElement('div'); this.el.className = 'ch' + (this.you ? ' you' : '');
     this.render(); chars.add(this); this.blinkLoop();
-    if (this.you) this.el.addEventListener('click', ev => { ev.stopPropagation(); openMoods(this); });
+    if (this.you) this.el.addEventListener('click', ev => { ev.stopPropagation(); opts.onClick ? opts.onClick() : openMoods(this); });
   }
   render() {
     setVars(this.el, this.cfg);
@@ -714,7 +714,7 @@ function renderOpts() {
 }
 function builderEl() {
   if (buildEl) return buildEl;
-  buildEl = document.createElement('div'); buildEl.id = 'chbuild'; buildEl.className = 'chbuild'; buildEl.setAttribute('data-own', '');
+  buildEl = document.createElement('div'); buildEl.className = 'chbuild';
   buildEl.innerHTML = `<div class="chb-side"><div class="chb-prev"><div class="chb-hint">Click it to change its mood</div></div></div>
     <div class="chb-opts"></div>`;
   optsEl = buildEl.querySelector('.chb-opts');
@@ -723,10 +723,38 @@ function builderEl() {
   renderOpts();
   return buildEl;
 }
-// Put the builder where the page has <div id="chbuild"></div>. Call after every redraw: it's cheap.
+// On the page: just your character and a button. Clicking either opens the designer in a pop-up.
+let cardEl = null, dlg = null;
+function cardElOf() {
+  if (cardEl) return cardEl;
+  cardEl = document.createElement('div'); cardEl.id = 'chbuild'; cardEl.className = 'chmini'; cardEl.setAttribute('data-own', '');
+  cardEl.innerHTML = `<div class="chmini-prev" title="Design your character"></div>
+    <div class="chmini-txt"><button type="button" class="btn">✎ Design your character</button>
+    <p class="muted small">Colour, eyes, hat, neckwear, arms and button. Everyone sees it at the bottom of the screen during the game.</p></div>`;
+  const c = new Char(mine.cfg, '', { you: true, onClick: openDesigner }); c.setMood(mine.mood);
+  cardEl.querySelector('.chmini-prev').append(c.el);
+  cardEl.querySelector('button').onclick = openDesigner;
+  return cardEl;
+}
+function openDesigner() {
+  if (!dlg) {
+    dlg = document.createElement('div'); dlg.className = 'overlay chdlg'; dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true'); dlg.setAttribute('aria-label', 'Design your character');
+    dlg.innerHTML = `<div class="modal chmodal"><div class="chmodal-head"><h2>Design your character</h2><button type="button" class="btn primary">Done</button></div></div>`;
+    dlg.querySelector('.modal').append(builderEl());
+    dlg.querySelector('.btn').onclick = closeDesigner;
+    dlg.addEventListener('click', e => { if (e.target === dlg) closeDesigner(); });
+    addEventListener('keydown', e => { if (e.key === 'Escape' && dlg && !dlg.hidden && !pop) { e.stopPropagation(); closeDesigner(); } }, true);
+    document.body.append(dlg);
+  }
+  dlg.hidden = false; document.body.classList.add('chdlg-open');
+  dlg.querySelector('.btn').focus({ preventScroll: true });
+}
+function closeDesigner() { if (dlg) { dlg.hidden = true; closeMoods(); document.body.classList.remove('chdlg-open'); } }
+// Put the small card where the page has <div id="chbuild"></div>. Call after every redraw: it's cheap.
 function mount() {
-  const ph = document.getElementById('chbuild'), el = builderEl();
+  const ph = document.getElementById('chbuild'), el = cardElOf();
   if (ph && ph !== el) ph.replaceWith(el);
+  if (!ph && dlg && !dlg.hidden) closeDesigner();   // the lobby is gone (the game started): close the pop-up
 }
 
 /* ---------- The strip at the bottom of the screen ---------- */

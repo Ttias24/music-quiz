@@ -1475,7 +1475,7 @@
     return `${topbar()}<main class="main">
       <div class="hero"><h1>Name the tune. <em>${S.mode === 'cards' ? 'Collect the decades.' : 'Score the points.'}</em></h1>
         <p>${S.mode === 'cards' ? 'A song plays, nobody sees what it is. First to name it and its decade claims the card. Fill a card for every decade to win.' : 'A song plays, nobody sees what it is. Everyone writes down artist, title and year. One point for each one you get right.'}</p></div>
-      ${S.online && ui.onlineStatus === 'on' && window.NDChars ? '<section class="card chcard"><h2>Your character</h2><p class="muted small">Everyone picks their own when they join. The whole room shows at the bottom of the screen once the game starts. Click yours to change its mood.</p><div id="chbuild"></div></section>' : ''}
+      ${S.online && ui.onlineStatus === 'on' && window.NDChars ? '<section class="card chcard"><h2>Your character</h2><div id="chbuild"></div></section>' : ''}
       <div class="setup-grid">
         <section class="card"><h2><span class="step">1</span>Players</h2>
           <div class="seg" role="group" aria-label="Where are the players?">
