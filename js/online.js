@@ -378,7 +378,7 @@ window.NDOnline = (() => {
     const rows = [...s.players].sort((a, b) => b.score - a.score).map(p => `<div class="board" style="--c:${p.color}">
         <div class="board-head"><span class="pname">${esc(p.name)}</span>${p.name === s.turn ? '<span class="pill turn">picks next</span>' : ''}
           <span class="progress">${p.score}<small> ${pts ? 'pts' : `/ ${p.of}`}</small></span></div>
-        ${!pts ? `<p class="muted small" style="margin:2px 0 0">${p.tokens} tokens${p.cards ? ` · ${p.cards}` : ''}</p>` : ''}
+        ${!pts ? `<p class="muted small${p.tokens < 0 ? ' neg' : ''}" style="margin:2px 0 0">${p.tokens} tokens${p.cards ? ` · ${p.cards}` : ''}</p>` : ''}
         ${p.years.length ? `<div class="wonrow">${p.years.map(y => `<span class="ychip" style="--d:${dVar(y)}">${y}</span>`).join('')}</div>` : ''}</div>`).join('');
     return `<div class="game-grid">
       <section class="stage card">${deck}

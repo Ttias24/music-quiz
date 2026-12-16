@@ -452,3 +452,5 @@ details.help li { margin: 4px 0; }
 
 /* Year not confirmed by MusicBrainz */
 .ystar { font-size: .5em; vertical-align: super; margin-left: 2px; opacity: .8; cursor: help; }
+
+.neg, .muted.neg { color: #ff5a6e; font-weight: 600; }   /* tokens below zero */

@@ -2,7 +2,7 @@
 
 A party music quiz for the browser. A song plays, nobody sees what it is. First to name the
 **artist or title** and the right **decade** wins the card and fills that decade on their board.
-A correct answer that does not fill a new decade earns a token instead. First to fill every decade wins.
+Everyone starts with 1 token. A correct answer that does not fill a new decade earns a token instead. First to fill every decade wins.
 
 A right answer to a bonus question earns 2 tokens. Spend tokens on power-ups (the **Spend tokens** button on
 each board; online players have their own). Every cost can be changed or turned off under House rules:
@@ -65,7 +65,7 @@ They open it, type a name and they're in. Everyone's browser, the host's too, pl
 on a loop until the room moves on, so nobody hears a delayed stream and nobody's song runs out early. (Spotify
 full songs are for playing in the room.) Whoever knows the song taps **BUZZ** (or presses **Space**; the host has a BUZZ button too): the song stops
 for everyone and their name pops up. Wrong, or no answer at all? The host presses "Wrong, keep playing": that player
-loses a token (never below 0) and is locked out for the round. Too-late buzzes don't cost anything.
+loses a token (down to -3) and is locked out for the round. Too-late buzzes don't cost anything.
 
 **Reveal**, **Skip** and **Next song** are votes, and the host votes like everyone else. Once more than half of
 the room has voted, it happens after 5 seconds (15 seconds while someone who buzzed is answering), so anyone can

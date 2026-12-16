@@ -255,7 +255,7 @@
       usedC.add(pickC); return pickC;
     };
     G = {
-      players: names.map((name, i) => ({ id: 'p' + i, name, color: colorFor(i), cards: {}, tokens: 0, points: 0, won: [], gid: roster ? roster[i].gid : undefined })),
+      players: names.map((name, i) => ({ id: 'p' + i, name, color: colorFor(i), cards: {}, tokens: START_TOKENS, points: 0, won: [], gid: roster ? roster[i].gid : undefined })),
       mode: MODES[S.mode] ? S.mode : 'cards',
       need: +S.need || 1,
       answerRule: S.answerRule === 'both' ? 'both' : 'either',
@@ -372,15 +372,16 @@
       : st === 'playing' ? (r.buzz ? 'someone is answering' : 'or press Space') : st === 'revealed' ? 'wait for the next song' : 'wait for the song';
     return `<button class="buzz host" data-act="hostBuzz" ${ok ? '' : 'disabled'}>${blocked ? 'Blocked' : locked ? 'Locked out' : 'BUZZ'}<small>${why}</small></button>`;
   }
+  const START_TOKENS = 1, MIN_TOKENS = -3;   // everyone starts with a token; wrong buzzes can take you into debt
   function buzzWrong() {
     const r = G && G.round;
     if (!r || !r.buzz) return;
     pushUndo();
     r.locked = [...(r.locked || []), r.buzz.name];
-    // Guessing wildly costs: buzzing and then giving a wrong answer (or none) loses a token (never below 0).
+    // Guessing wildly costs: buzzing and then giving a wrong answer (or none) loses a token, down to MIN_TOKENS.
     const p = player(r.buzz.pid), had = p ? p.tokens || 0 : 0;
-    if (p) p.tokens = Math.max(0, had - 1);
-    log(`${r.buzz.name} was wrong${p ? had ? ': -1 token' : ' (no tokens to lose)' : ''}, the song goes on`);
+    if (p) p.tokens = Math.max(MIN_TOKENS, had - 1);
+    log(`${r.buzz.name} was wrong${p ? had > MIN_TOKENS ? `: -1 token (${p.tokens})` : ` (already at ${MIN_TOKENS} tokens)` : ''}, the song goes on`);
     r.buzz = null; saveG(); voteReset(); resumePlayback(); render();
   }
   // Room votes (online): Reveal, Skip and Next song. Everyone votes, the host too, one vote each.
@@ -1407,7 +1408,7 @@
           <div class="row"><input readonly value="${esc(link)}"><button class="btn primary" data-act="copyInvite">Copy</button></div></div>
         <div class="field"><span>In the game (${roster.length})</span></div>
         <ul class="glist">${roster.map((x, i) => `<li><span class="dot" style="--c:${COLORS[i % COLORS.length]}"></span>${esc(x.name)}${x.gid === 'host' ? ' <span class="muted small">host</span>' : ''}</li>`).join('')}</ul>
-        <p class="note">Everyone, you included, hears the same 30-second clip in their own browser, on a loop until you move on, so there's no stream delay. Whoever knows it taps <b>BUZZ</b> (or presses <b>Space</b>): the song stops for everyone and their name pops up. <b>Reveal</b>, <b>Skip</b> and <b>Next song</b> are votes: when most of the room has voted it goes after 5 seconds, or 15 while someone is answering (untick to wait). A skip waits until the song has played 20 seconds, then counts down 10, unless everyone votes. A buzz stops any countdown. Buzzing and then answering wrong (or not at all) costs a token. Scoring stays with you. Tap an emoji to react to the song or someone's guess.</p>`
+        <p class="note">Everyone, you included, hears the same 30-second clip in their own browser, on a loop until you move on, so there's no stream delay. Whoever knows it taps <b>BUZZ</b> (or presses <b>Space</b>): the song stops for everyone and their name pops up. <b>Reveal</b>, <b>Skip</b> and <b>Next song</b> are votes: when most of the room has voted it goes after 5 seconds, or 15 while someone is answering (untick to wait). A skip waits until the song has played 20 seconds, then counts down 10, unless everyone votes. A buzz stops any countdown. Everyone starts with 1 token. Buzzing and then answering wrong (or not at all) costs a token, down to -3. Scoring stays with you. Tap an emoji to react to the song or someone's guess.</p>`
       : st === 'error' ? `<p class="note bad">Could not start online play (${esc(ui.onlineErr || '')}). <button class="btn tiny" data-act="goOnline">Try again</button></p>`
       : '<p class="note">Starting online play…</p>'}
       <button class="btn tiny ghost danger" data-act="stopOnline">Stop hosting</button>`;
@@ -1686,7 +1687,7 @@
     }
     const buzz = G.round && G.round.buzz;
     const line = buzz ? `<div class="buzzbanner" style="--c:${buzz.color}">🔔 <b>${esc(buzz.name)}</b> buzzed first!
-        ${G.round.status === 'playing' ? '<button class="btn tiny" data-act="buzzWrong" title="Wrong or no answer: that player loses a token and is locked out this round, and the song goes on">✗ Wrong, keep playing</button>' : ''}
+        ${G.round.status === 'playing' ? '<button class="btn tiny" data-act="buzzWrong" title="Wrong or no answer: that player loses a token (down to -3) and is locked out this round, and the song goes on">✗ Wrong, keep playing</button>' : ''}
         ${G.round.status === 'playing' && cost('skip') && player(buzz.pid) && !powerWhyNot(player(buzz.pid), 'skip') ? `<button class="btn tiny" data-act="powSkip" data-p="${buzz.pid}" title="${esc(buzz.name)} spends ${cost('skip')} tokens: the song is skipped and nobody gets it">⏭ Force skip (${cost('skip')})</button>` : ''}</div>`
       : `<span>${status}</span>`;
     // Fixed order, with room kept for the parts that come and go, so buttons stay where they are:
@@ -1744,7 +1745,7 @@
         return `<div class="slot${target === d ? ' target' : ''}" style="--d:${dVar(d)}"><span class="dl">${dLabel(d)}</span>${pips}</div>`;
       }).join('');
       const coins = (p.tokens ? Array.from({ length: Math.min(p.tokens, 10) }, () => '<span class="coin"></span>').join('') : '')
-        + `<span class="${p.tokens ? '' : 'muted '}small">&nbsp;${p.tokens} token${p.tokens === 1 ? '' : 's'}</span>`;
+        + `<span class="${p.tokens < 0 ? 'neg ' : p.tokens ? '' : 'muted '}small">&nbsp;${p.tokens} token${p.tokens === 1 ? '' : 's'}</span>`;
       const open = ui.spend && ui.spend.pid === p.id;
       const canSpend = anyPower() && !G.over && POWERS.some(pw => cost(pw.k) && !powerWhyNot(p, pw.k));
       const blocked = (blockedNow(p.id) && r && r.status === 'playing') || (G.blocks || []).some(b => b.target === p.id);
