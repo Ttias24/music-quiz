@@ -1646,7 +1646,7 @@
         award = '';
         main = G.over ? '' : G.mode === 'turns' ? pickerHTML() : nextBtn;
       } else if (isPoints()) {
-        award = bonusHTML(r) + pointsHTML(r);
+        award = pointsHTML(r);
         main = done && !G.over ? (G.mode === 'turns' ? pickerHTML() : nextBtn) : G.over ? '' : waitNext('Save the points first');
       } else {
       const both = G.answerRule === 'both';
@@ -1665,7 +1665,7 @@
           : r.result === 'outside' ? `<div class="result" style="--c:${p.color}">The ${dLabel(d)} aren't in this game: ${esc(p.name)} gets +1 token.</div>`
           : `<div class="result">Nobody gets this one.</div>`;
       }
-      award = bonusHTML(r) + `<div class="award"><h3>${both ? 'Who called artist and title first?' : 'Who won the card?'}</h3>
+      award = `<div class="award"><h3>${both ? 'Who called artist and title first?' : 'Who won the card?'}</h3>
         ${both && !done ? '<p class="muted small" style="margin:-4px 0 8px">½ = called only one of them first: a token, and the card is gone.</p>' : ''}
         <div class="who">${who}<button class="btn ghost" data-act="award" data-p="" ${done ? 'disabled' : ''}>Nobody</button></div>
         ${result}</div>`;
@@ -1677,21 +1677,22 @@
         ${G.round.status === 'playing' ? '<button class="btn tiny" data-act="buzzWrong" title="Wrong answer: the song goes on and that player is locked out this round">✗ Wrong, keep playing</button>' : ''}
         ${G.round.status === 'playing' && cost('skip') && player(buzz.pid) && !powerWhyNot(player(buzz.pid), 'skip') ? `<button class="btn tiny" data-act="powSkip" data-p="${buzz.pid}" title="${esc(buzz.name)} spends ${cost('skip')} tokens: the song is skipped and nobody gets it">⏭ Force skip (${cost('skip')})</button>` : ''}</div>`
       : `<span>${status}</span>`;
-    // Fixed order, with room kept for the parts that come and go, so buttons stay where they are.
-    // What changes size (notes, the scoring, the bonus question) sits at the bottom.
+    // Fixed order, with room kept for the parts that come and go, so buttons stay where they are:
+    // who won the card right under the volume, then notes and the bonus question, and the emojis always last.
     return `<section class="stage card">${deck}
       <div class="stage-line">${line}</div>
       ${hostBuzzHTML()}
       <div class="main-action">${main}</div>
+      ${voteNoteHTML()}
       <div class="controls">${controls || '<button class="btn" disabled>▶ Play</button><button class="btn" disabled>⟲ Replay</button>'}</div>
       <div class="controls sub">${extra}${volHTML()}</div>
+      ${revealed ? award : ''}
       ${qr}
-      ${voteNoteHTML()}
-      ${reactHTML()}
       ${powerNotes(false).map(t => `<div class="queue-note">${esc(t)}</div>`).join('')}
       ${G.round && G.round.status === 'playing' && (G.round.locked || []).length ? `<div class="queue-note">Locked out this round: ${G.round.locked.map(esc).join(', ')}</div>` : ''}
       ${(G.queue || []).length ? `<div class="queue-note">Coming up: ${G.queue.map(q => `<span class="dbadge" style="--c:${dVar(q.d)}">${dLabel(q.d)} ×${q.left}</span> ${esc((player(q.by) || {}).name || '')}`).join(', ')}</div>` : ''}
-      ${revealed ? award : ''}
+      ${revealed && G.round.q ? bonusHTML(G.round) : ''}
+      ${reactHTML()}
     </section>`;
   }
 
