@@ -64,12 +64,14 @@ In setup → Players, press **Online**. You become the host: type your name and 
 They open it, type a name and they're in. Everyone's browser, the host's too, plays the same 30-second clip
 on a loop until the room moves on, so nobody hears a delayed stream and nobody's song runs out early. (Spotify
 full songs are for playing in the room.) Whoever knows the song taps **BUZZ** (or presses **Space**; the host has a BUZZ button too): the song stops
-for everyone and their name pops up. Wrong? The host presses "Wrong, keep playing" and that player is locked out
-for the round.
+for everyone and their name pops up. Wrong, or no answer at all? The host presses "Wrong, keep playing": that player
+loses a token (never below 0) and is locked out for the round. Too-late buzzes don't cost anything.
 
 **Reveal**, **Skip** and **Next song** are votes, and the host votes like everyone else. Once more than half of
 the room has voted, it happens after 5 seconds (15 seconds while someone who buzzed is answering), so anyone can
-untick to wait a bit; if everyone votes it happens right away. A buzz stops any countdown and clears the votes. A skipped song is shown, nobody scores it, then you vote for the next one. Scoring (who got it) stays
+untick to wait a bit; if everyone votes it happens right away. Skipping waits longer: the 10-second countdown
+only starts once the song has played 20 seconds, so every song gets at least 30 seconds unless the whole room
+votes to skip. A buzz stops any countdown and clears the votes. A skipped song is shown, nobody scores it, then you vote for the next one. Scoring (who got it) stays
 with the host. Everyone can tap an emoji (😍 🔥 😂 😱 👏 🥲 💃 🤯) to react to the song, or to the guess of
 whoever buzzed or won it.
 

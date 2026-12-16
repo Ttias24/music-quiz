@@ -375,15 +375,27 @@
   function buzzWrong() {
     const r = G && G.round;
     if (!r || !r.buzz) return;
+    pushUndo();
     r.locked = [...(r.locked || []), r.buzz.name];
-    log(`${r.buzz.name} was wrong, the song goes on`);
+    // Guessing wildly costs: buzzing and then giving a wrong answer (or none) loses a token (never below 0).
+    const p = player(r.buzz.pid), had = p ? p.tokens || 0 : 0;
+    if (p) p.tokens = Math.max(0, had - 1);
+    log(`${r.buzz.name} was wrong${p ? had ? ': -1 token' : ' (no tokens to lose)' : ''}, the song goes on`);
     r.buzz = null; saveG(); voteReset(); resumePlayback(); render();
   }
   // Room votes (online): Reveal, Skip and Next song. Everyone votes, the host too, one vote each.
   // A majority starts a 5-second countdown (15 seconds while someone is answering; untick your vote to stop it).
   // If everyone votes it goes right away.
   const VOTE_WAIT = 5000, VOTE_WAIT_GUESS = 15000;
-  const voteWait = () => (G && G.round && G.round.buzz ? VOTE_WAIT_GUESS : VOTE_WAIT);
+  // Skip: every song gets at least 30 seconds unless the whole room votes. The 10-second countdown can only
+  // start once the song has played for 20 seconds (15 seconds while someone is answering).
+  const SKIP_MIN_PLAY = 20000, SKIP_WAIT = 10000;
+  const voteWait = k => {
+    const r = G && G.round;
+    if (k !== 'skip') return r && r.buzz ? VOTE_WAIT_GUESS : VOTE_WAIT;
+    const played = r && r.startedAt ? Date.now() - r.startedAt : Infinity;
+    return Math.max(0, SKIP_MIN_PLAY - played) + (r && r.buzz ? VOTE_WAIT_GUESS : SKIP_WAIT);
+  };
   const VOTE_KINDS = { reveal: 'Reveal', skip: 'Skip', next: 'Next song' };
   const VOTE_GO = { reveal: 'Revealing', skip: 'Skipping', next: 'Next song' };
   const vote = { key: '', on: {}, go: null, timer: null, tick: null };
@@ -426,7 +438,7 @@
     if (best.n >= all) { voteDo(best.k); return; }
     if (!vote.go || vote.go.k !== best.k) {
       voteStop();
-      const wait = voteWait();
+      const wait = voteWait(best.k);
       vote.go = { k: best.k, at: Date.now() + wait };
       vote.timer = setTimeout(() => {
         const g = vote.go;
@@ -446,7 +458,7 @@
   const voteLeft = () => vote.go ? Math.max(1, Math.ceil((vote.go.at - Date.now()) / 1000)) : 0;
   function voteBtn(k, cls, label) {
     const v = votesFor(k), mine = v.includes('host'), many = NDOnline.guests().length > 0;
-    return `<button class="${cls} vote" data-act="vote" data-k="${k}" aria-pressed="${mine}" title="${mine ? 'Tap again to take your vote back' : 'Everyone votes. A majority goes after 5 seconds (15 while someone answers)'}"><span class="vchk" aria-hidden="true">✓</span>${label}${many ? ` <span class="vcount">${v.length}/${voteNeed()}</span>` : ''}</button>`;
+    return `<button class="${cls} vote" data-act="vote" data-k="${k}" aria-pressed="${mine}" title="${mine ? 'Tap again to take your vote back' : k === 'skip' ? 'Everyone votes. With a majority the song skips 10 seconds after it has played 20 seconds. If everyone votes, it skips right away' : 'Everyone votes. A majority goes after 5 seconds (15 while someone answers)'}"><span class="vchk" aria-hidden="true">✓</span>${label}${many ? ` <span class="vcount">${v.length}/${voteNeed()}</span>` : ''}</button>`;
   }
   // The vote line under the buttons: always there online, so nothing moves when a countdown starts.
   function voteNoteHTML() {
@@ -637,7 +649,7 @@
         try { m = await resolveMedia(song); } catch (e) { lastErr = e; if (e.status === 401 || /connect again|Not connected/.test(e.message)) break; }
         if (m) {
           media = m; G.roundNo++;
-          G.round = { status: 'playing', song, winner: undefined };
+          G.round = { status: 'playing', song, winner: undefined, startedAt: Date.now() };
           addPast(song);
           G.artists = G.artists || {}; G.artists[mainA(song.artist)] = (G.artists[mainA(song.artist)] || 0) + 1;
           if (lp) { G.listQueue.shift(); G.round.list = { name: lp.name, by: lp.by }; }
@@ -1395,7 +1407,7 @@
           <div class="row"><input readonly value="${esc(link)}"><button class="btn primary" data-act="copyInvite">Copy</button></div></div>
         <div class="field"><span>In the game (${roster.length})</span></div>
         <ul class="glist">${roster.map((x, i) => `<li><span class="dot" style="--c:${COLORS[i % COLORS.length]}"></span>${esc(x.name)}${x.gid === 'host' ? ' <span class="muted small">host</span>' : ''}</li>`).join('')}</ul>
-        <p class="note">Everyone, you included, hears the same 30-second clip in their own browser, on a loop until you move on, so there's no stream delay. Whoever knows it taps <b>BUZZ</b> (or presses <b>Space</b>): the song stops for everyone and their name pops up. <b>Reveal</b>, <b>Skip</b> and <b>Next song</b> are votes: when most of the room has voted it goes after 5 seconds, or 15 while someone is answering (untick to wait). A buzz stops any countdown. Scoring stays with you. Tap an emoji to react to the song or someone's guess.</p>`
+        <p class="note">Everyone, you included, hears the same 30-second clip in their own browser, on a loop until you move on, so there's no stream delay. Whoever knows it taps <b>BUZZ</b> (or presses <b>Space</b>): the song stops for everyone and their name pops up. <b>Reveal</b>, <b>Skip</b> and <b>Next song</b> are votes: when most of the room has voted it goes after 5 seconds, or 15 while someone is answering (untick to wait). A skip waits until the song has played 20 seconds, then counts down 10, unless everyone votes. A buzz stops any countdown. Buzzing and then answering wrong (or not at all) costs a token. Scoring stays with you. Tap an emoji to react to the song or someone's guess.</p>`
       : st === 'error' ? `<p class="note bad">Could not start online play (${esc(ui.onlineErr || '')}). <button class="btn tiny" data-act="goOnline">Try again</button></p>`
       : '<p class="note">Starting online play…</p>'}
       <button class="btn tiny ghost danger" data-act="stopOnline">Stop hosting</button>`;
@@ -1674,7 +1686,7 @@
     }
     const buzz = G.round && G.round.buzz;
     const line = buzz ? `<div class="buzzbanner" style="--c:${buzz.color}">🔔 <b>${esc(buzz.name)}</b> buzzed first!
-        ${G.round.status === 'playing' ? '<button class="btn tiny" data-act="buzzWrong" title="Wrong answer: the song goes on and that player is locked out this round">✗ Wrong, keep playing</button>' : ''}
+        ${G.round.status === 'playing' ? '<button class="btn tiny" data-act="buzzWrong" title="Wrong or no answer: that player loses a token and is locked out this round, and the song goes on">✗ Wrong, keep playing</button>' : ''}
         ${G.round.status === 'playing' && cost('skip') && player(buzz.pid) && !powerWhyNot(player(buzz.pid), 'skip') ? `<button class="btn tiny" data-act="powSkip" data-p="${buzz.pid}" title="${esc(buzz.name)} spends ${cost('skip')} tokens: the song is skipped and nobody gets it">⏭ Force skip (${cost('skip')})</button>` : ''}</div>`
       : `<span>${status}</span>`;
     // Fixed order, with room kept for the parts that come and go, so buttons stay where they are:

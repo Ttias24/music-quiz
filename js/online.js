@@ -369,7 +369,7 @@ window.NDOnline = (() => {
     const voteBtns = v ? v.open.map(k => {
       const mine = (v.by[k] || []).includes(gid);
       const label = k === 'next' && st === 'idle' && !s.roundNo ? '▶ Start' : VOTE_LABEL[k];
-      return `<button class="btn ${k === 'skip' ? 'ghost' : 'primary'} vote" data-g="vote" data-k="${k}" aria-pressed="${mine}" title="${mine ? 'Tap again to take your vote back' : 'A majority goes after 5 seconds (15 while someone answers)'}"><span class="vchk" aria-hidden="true">✓</span>${label} <span class="vcount">${(v.by[k] || []).length}/${v.need}</span></button>`;
+      return `<button class="btn ${k === 'skip' ? 'ghost' : 'primary'} vote" data-g="vote" data-k="${k}" aria-pressed="${mine}" title="${mine ? 'Tap again to take your vote back' : k === 'skip' ? 'With a majority the song skips 10 seconds after it has played 20 seconds. If everyone votes, it skips right away' : 'A majority goes after 5 seconds (15 while someone answers)'}"><span class="vchk" aria-hidden="true">✓</span>${label} <span class="vcount">${(v.by[k] || []).length}/${v.need}</span></button>`;
     }).join('') : '';
     const voteWho = v ? v.open.filter(k => (v.names[k] || []).length).map(k => `${VOTE_LABEL[k].replace(/[▶⏭ ]+/g, ' ').trim()}: ${v.names[k].map(esc).join(', ')}`) : [];
     const voteNote = voteLineHTML(v && v.go ? `⏳ ${VOTE_GO[v.go.k]} in ${v.go.left} s${s.buzz ? ` · ${esc(s.buzz.name)} is answering` : ' · untick to wait'}` : '',
