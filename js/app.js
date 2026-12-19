@@ -245,7 +245,7 @@
         if (!confirm(`Your lists have no songs from the ${names}. That decade can then only be unlocked with tokens. Start anyway?`)) return;
       } else return flash(`No songs for ${names}. Untick it or add songs.`, 'bad');
     }
-    if (S.source === 'spotify' && !SpotifyApi.isConnected()) return flash('Connect Spotify first, or switch to Quick previews.', 'bad');
+    if (S.source === 'spotify' && !isOnline() && !SpotifyApi.isConnected()) return flash('Connect Spotify first, or switch to Quick previews.', 'bad');
     stopPlayback();
     // Online, each player keeps their character's colour on the board too (if two picked the same, the later one gets a free colour).
     const usedC = new Set();
@@ -299,7 +299,7 @@
           const lp = ui.lastPlay;
           if (lp && G && G.round && G.round.status !== 'idle' && lp.n === G.roundNo) {
             const pos = media && media.kind === 'preview' ? audio.currentTime : Math.max(0, (Date.now() - lp.at) / 1000);
-            NDOnline.send({ t: 'play', url: lp.url, n: lp.n, pos: Math.min(29, pos) }, gid);
+            NDOnline.send({ t: 'play', url: lp.url, alt: (media && media.alt) || undefined, i: Clips.index(), n: lp.n, pos: Math.min(29, pos) }, gid);
             if (!ui.playing) setTimeout(() => NDOnline.send({ t: 'pause' }, gid), 300);
           }
         },
@@ -550,8 +550,16 @@
     let url = media && media.kind === 'preview' ? media.url : null;
     if (!url) { try { const pv = await Preview.find(song); url = pv && pv.url; if (pv && media && !media.art) media.art = pv.art; } catch { /* ignore */ } }
     if (G.roundNo !== n) return;
-    if (url) { ui.lastPlay = { url, n, at: Date.now() }; NDOnline.send({ t: 'play', url, n }); }
-    else flash('No preview found for the online players. Skip this one.', 'bad');
+    if (url) {
+      const m = media;
+      ui.lastPlay = { url, n, at: Date.now() };
+      NDOnline.send({ t: 'play', url, alt: (m && m.alt) || undefined, n });
+      if (!m || m.alt !== undefined) return;
+      // The song starts at once; a second clip (the other service's, often another part) joins when it's found.
+      const alt = await Preview.other(song, m.source);
+      m.alt = alt ? alt.url : null;
+      if (alt && media === m && G && G.roundNo === n) { Clips.add(m.alt); NDOnline.send({ t: 'alt', url: m.alt, n }); }
+    } else flash('No preview found for the online players. Skip this one.', 'bad');
   }
   function onlineState() {
     const host = (S.onlineName || '').trim() || 'Host';
@@ -1122,9 +1130,8 @@
     clearTimeout(stopTimer);
     try {
       if (media.kind === 'preview') {
-        audio.loop = isOnline();   // online the clip loops, so nobody's song stops after 30 seconds
-        audio.src = media.url; audio.currentTime = 0;
-        await audio.play();
+        if (isOnline()) await Clips.start([media.url, media.alt]);   // online the clips go round, so nobody's song stops after 30 seconds
+        else { Clips.clear(); audio.loop = false; audio.src = media.url; audio.currentTime = 0; await audio.play(); }
         if (seq !== playSeq) return;
       } else {
         let dev;
@@ -1193,10 +1200,10 @@
     clearTimeout(stopTimer); playSeq++;
     if (isOnline()) NDOnline.send({ t: 'stop' });
     const was = ui.playing; ui.playing = false;
-    audio.pause();
+    audio.pause(); Clips.clear();
     if (was && media && media.kind === 'spotify' && media.started) await SpotifyApi.pause(media.dev).catch(() => {});
   }
-  audio.addEventListener('ended', () => { ui.playing = false; render(); });
+  audio.addEventListener('ended', () => { if (Clips.active()) return; ui.playing = false; render(); });
 
   let unlocked = false;
   function unlockAudio() {
@@ -1418,7 +1425,7 @@
           <div class="row"><input readonly value="${esc(link)}"><button class="btn primary" data-act="copyInvite">Copy</button></div></div>
         <div class="field"><span>In the game (${roster.length})</span></div>
         <ul class="glist">${roster.map((x, i) => `<li><span class="dot" style="--c:${COLORS[i % COLORS.length]}"></span>${esc(x.name)}${x.gid === 'host' ? ' <span class="muted small">host</span>' : ''}</li>`).join('')}</ul>
-        <p class="note">Everyone, you included, hears the same 30-second clip in their own browser, on a loop until you move on, so there's no stream delay. Whoever knows it taps <b>BUZZ</b> (or presses <b>Space</b>): the song stops for everyone and their name pops up. <b>Reveal</b>, <b>Skip</b> and <b>Next song</b> are votes: when most of the room has voted it goes after 5 seconds, or 15 while someone is answering (untick to wait). A skip waits until the song has played 20 seconds, then counts down 10, unless everyone votes. A buzz stops any countdown. Everyone starts with 1 token. Buzzing and then answering wrong (or not at all) costs a token, down to -3. Scoring stays with you. Tap an emoji to react to the song or someone's guess.</p>`
+        <p class="note">Everyone, you included, hears the same 30-second clips in their own browser, so there's no stream delay. Most songs have two clips (Apple Music and Deezer), often from different parts of the song; they take turns until you move on. Whoever knows it taps <b>BUZZ</b> (or presses <b>Space</b>): the song stops for everyone and their name pops up. <b>Reveal</b>, <b>Skip</b> and <b>Next song</b> are votes: when most of the room has voted it goes after 5 seconds, or 15 while someone is answering (untick to wait). A skip waits until the song has played 20 seconds, then counts down 10, unless everyone votes. A buzz stops any countdown. Everyone starts with 1 token. Buzzing and then answering wrong (or not at all) costs a token, down to -3. Scoring stays with you. Tap an emoji to react to the song or someone's guess.</p>`
       : st === 'error' ? `<p class="note bad">Could not start online play (${esc(ui.onlineErr || '')}). <button class="btn tiny" data-act="goOnline">Try again</button></p>`
       : '<p class="note">Starting online play…</p>'}
       <button class="btn tiny ghost danger" data-act="stopOnline">Stop hosting</button>`;
@@ -1521,7 +1528,7 @@
           </details>
         </section>
         <section class="card span-all"><h2><span class="step">3</span>Music</h2>
-          ${isOnline() && S.source === 'spotify' ? '<p class="note">You are hosting online: everyone, you included, hears the same 30-second clips so nobody is out of sync. Spotify full songs play when you are all in the same room.</p>' : ''}
+          ${isOnline() && S.source === 'spotify' ? '<p class="note"><b>Online games always use 30-second clips, even with Spotify connected.</b> Your Spotify login only plays on your own devices, so your friends could not hear it. Spotify full songs play when you are all in the same room.</p>' : ''}
           <div class="options">
             ${radio('source', 'preview', S.source, 'Quick previews', '30-second clips, no login. Works right away.')}
             ${radio('source', 'spotify', S.source, 'Spotify', 'Full songs from Spotify. Needs Premium and a one-time setup.')}

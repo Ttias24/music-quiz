@@ -156,8 +156,8 @@ window.NDOnline = (() => {
     audio = $('#audio');
     audio.volume = (+(localStorage.getItem('nd_guest_vol') || 70)) / 100;
     audio.addEventListener('playing', () => { g.playing = true; g.needTap = false; renderGuest(); });
-    audio.addEventListener('pause', () => { g.playing = false; renderGuest(); });
-    audio.addEventListener('ended', () => { g.playing = false; renderGuest(); });
+    audio.addEventListener('pause', () => { if (audio.ended && Clips.active()) return; g.playing = false; renderGuest(); });   // not between two clips
+    audio.addEventListener('ended', () => { if (Clips.active()) return; g.playing = false; renderGuest(); });
     document.addEventListener('click', onGuestClick);
     document.addEventListener('keydown', e => {
       if (e.key !== ' ' || (e.target.closest && e.target.closest('input, textarea, select, button'))) return;
@@ -231,12 +231,12 @@ window.NDOnline = (() => {
     } else if (m.t === 'play') {
       if (m.n < curRound) return;   // an older song arriving late: ignore it
       curRound = m.n;
-      audio.loop = true;   // the clip loops until the host moves on, so it never stops after 30 seconds
-      audio.src = m.url; audio.currentTime = +m.pos || 0;   // someone rejoining mid-song jumps to where the others are
-      audio.play().catch(err => { if (err && err.name === 'NotAllowedError') { g.needTap = true; renderGuest(); } });
-    } else if (m.t === 'pause') audio.pause();
+      // The clips go round until the host moves on. Someone rejoining mid-song jumps to where the others are.
+      Clips.start([m.url, m.alt], +m.i || 0, +m.pos || 0).catch(err => { if (err && err.name === 'NotAllowedError') { g.needTap = true; renderGuest(); } });
+    } else if (m.t === 'alt') { if (m.n === curRound) Clips.add(m.url); }   // a second clip of the same song
+    else if (m.t === 'pause') audio.pause();
     else if (m.t === 'resume') { if (audio.src && m.n === curRound) audio.play().catch(() => { g.needTap = true; renderGuest(); }); }
-    else if (m.t === 'stop') { audio.pause(); audio.removeAttribute('src'); }
+    else if (m.t === 'stop') { audio.pause(); Clips.clear(); audio.removeAttribute('src'); }
     else if (m.t === 'react') { if (!(window.NDChars && NDChars.play(m.from, 'emoji', m.e))) floatReact(m.e, m.from, m.at); }
     else if (m.t === 'fx' && window.NDChars) NDChars.play(m.who, m.k, m.a, m.w);
   }

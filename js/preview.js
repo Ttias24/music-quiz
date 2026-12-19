@@ -60,5 +60,38 @@ window.Preview = (() => {
     return null;
   }
 
-  return { find };
+  // The same song from the other service: often a different part of it, so online play can alternate the two.
+  async function other(song, source) {
+    try { return await (source === 'Deezer' ? itunes : deezer)(song); } catch (e) { return null; }
+  }
+
+  return { find, other };
+})();
+
+// Online play (host and players): one song's clips in turn, round and round, until the room moves on.
+window.Clips = (() => {
+  'use strict';
+  const audio = document.getElementById('audio');
+  let list = [], i = 0;
+  const load = pos => { audio.loop = list.length < 2; audio.src = list[i]; audio.currentTime = pos || 0; return audio.play(); };
+  function start(urls, at, pos) {
+    list = urls.filter(Boolean); i = list[at] ? at : 0;
+    list.slice(1).forEach(warm);
+    return load(pos);
+  }
+  function add(url) {
+    if (!url || !list.length || list.includes(url)) return;
+    list.push(url); audio.loop = false; warm(url);
+  }
+  // Fetch the next clip ahead of time, so the switch has no gap.
+  function warm(url) { const a = new Audio(); a.preload = 'auto'; a.src = url; }
+  audio.addEventListener('ended', () => {
+    if (!list.length) return;
+    i = (i + 1) % list.length;
+    load().catch(err => {
+      if (!err || err.name !== 'NotSupportedError' || list.length < 2) return;
+      list.splice(i, 1); i = 0; load().catch(() => {});   // that clip won't load: keep looping the other one
+    });
+  });
+  return { start, add, clear: () => { list = []; i = 0; }, index: () => i, active: () => list.length > 0 };
 })();

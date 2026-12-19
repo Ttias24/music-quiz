@@ -62,9 +62,10 @@ click one for its full scoreboard and song list.
 ## Online play (Discord nights)
 
 In setup → Players, press **Online**. You become the host: type your name and send the **invite link** to your friends.
-They open it, type a name and they're in. Everyone's browser, the host's too, plays the same 30-second clip
-on a loop until the room moves on, so nobody hears a delayed stream and nobody's song runs out early. (Spotify
-full songs are for playing in the room.) Whoever knows the song taps **BUZZ** (or presses **Space**; the host has a BUZZ button too): the song stops
+They open it, type a name and they're in. Everyone's browser, the host's too, plays the same 30-second clips
+until the room moves on, so nobody hears a delayed stream and nobody's song runs out early. Most songs have two
+clips, one from Apple Music and one from Deezer, which take turns; about half the time they are clearly different
+parts of the song. (Spotify full songs are for playing in the room.) Whoever knows the song taps **BUZZ** (or presses **Space**; the host has a BUZZ button too): the song stops
 for everyone and their name pops up. Wrong, or no answer at all? The host presses "Wrong, keep playing": that player
 loses a token (down to -3) and is locked out for the round. Too-late buzzes don't cost anything.
 
