@@ -142,3 +142,9 @@ body.has-chbar #toast { bottom: calc(var(--chbar-h, 140px) + 12px); }
 .chmodal-head h2 { margin: 0; }
 .chmodal .chb-side { top: 0; }
 body.chdlg-open { overflow: hidden; }
+
+/* Held item effects */
+.itemtxt { font: 800 calc(var(--w) * .14 + 6px) var(--font-cond); text-shadow: -1.5px -1.5px 0 #24252e, 1.5px -1.5px 0 #24252e, -1.5px 1.5px 0 #24252e, 1.5px 1.5px 0 #24252e, 0 2px 6px #000a; letter-spacing: 1px; white-space: nowrap; }
+.note { font: 700 calc(var(--w) * .13 + 6px)/1 sans-serif; text-shadow: 0 1px 2px #0008; }
+.whoosh { width: calc(var(--w) * .7); aspect-ratio: 1; border-radius: 50%; border: 3px solid transparent; border-top-color: #fff; border-right-color: rgba(255,255,255,.4); }
+.chsvg .heldIn { will-change: transform; }

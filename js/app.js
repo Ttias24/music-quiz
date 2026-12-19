@@ -292,6 +292,7 @@
           else if (m.t === 'skip') castVote(c.gid, 'skip', !!m.on, m.n);   // older player pages
           else if (m.t === 'react') onlineReact(c.gid, c.name, m.e);
           else if (m.t === 'power') onlinePower(c.gid, c.name, m);
+          else if (m.t === 'item') onlineItem(c.gid);
           else if (m.t === 'ch' && window.NDChars) { looks[c.gid] = { cfg: NDChars.valid(m.cfg), mood: NDChars.validMood(m.mood) }; render(); }
         },
         onHello: gid => {   // someone (re)joined mid-song: start the song for them too
@@ -321,6 +322,15 @@
     NDOnline.send({ t: 'fx', k, who, a, w });
     NDChars.play(who, k, a, w);
   }
+  // A player used their held item: everyone else plays it too (at most about once a second per player).
+  const itemAt = {};
+  function onlineItem(gid) {
+    if (!G || ui.screen !== 'game') return;
+    const p = G.players.find(x => x.gid === gid), now = Date.now();
+    if (!p || now - (itemAt[gid] || 0) < 1000) return;
+    itemAt[gid] = now; fx('item', p.name);
+  }
+  if (window.NDChars) NDChars.onItem(() => onlineItem('host'));
   function charsMap() {
     const out = {};
     for (const x of onlineRoster()) out[x.name] = lookOf(x.gid);

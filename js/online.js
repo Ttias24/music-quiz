@@ -216,6 +216,7 @@ window.NDOnline = (() => {
     if (g.status !== 'in' || !s || s.phase !== 'game') return NDChars.setStrip([]);   // the strip only shows once the game is on
     NDChars.setStrip(s.players.map(p => ({ key: p.name, name: p.name, color: p.color, cfg: (ch[p.name] || {}).cfg, mood: (ch[p.name] || {}).mood, you: p.name === myName() })));
   }
+  const toHostItem = () => toHost({ t: 'item' });
   const toHost = payload => { if (gch && g.status === 'in') gch.send({ type: 'broadcast', event: 'g', payload: { ...payload, from: gid } }).catch(() => {}); };
 
   let curRound = -1;
@@ -442,6 +443,7 @@ window.NDOnline = (() => {
     c.send({ type: 'broadcast', event: 'p', payload: { n: hosting ? h.hostName() : myName(), x, y } }).catch(() => {});
   }
   if (window.NDChars) NDChars.onPointer(sendPointer);
+  if (window.NDChars) NDChars.onItem(() => { if (!hosting && joinId()) toHostItem(); });
 
   return { host, stop, send, sync, guests, isHosting, configured, inviteUrl, rid, joinId, isGuest: () => !!joinId(), startGuest, reactBarHTML, floatReact, voteLineHTML };
 })();

@@ -211,6 +211,41 @@ const GLOVES = {
   paw: { label: 'Paw', svg: `<circle r="6.5" style="fill:var(--c);stroke:var(--c2)" stroke-width="1.5"/><circle cx="-3" cy="2.6" r="1.4" fill="#ff9ab8"/><circle cx="0" cy="3.8" r="1.4" fill="#ff9ab8"/><circle cx="3" cy="2.6" r="1.4" fill="#ff9ab8"/><ellipse cx="0" cy="-1" rx="2.6" ry="2" fill="#ff9ab8"/>` },
   claw: { label: 'Robot claw', svg: `<path d="M-2 2 Q-9 6 -5 13 M2 2 Q9 6 5 13" stroke="#9aa1b5" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="-5.6" y="-9" width="11.2" height="12.5" rx="2.6" fill="#7d8499"/><rect x="-5.6" y="-4" width="11.2" height="2" fill="#5f6578"/><circle cy="2" r="1.6" fill="#c3c8d6"/>` },   // the housing covers the arm's end
 };
+// Painted gear: a PNG on the full character frame (x 0..150, y -20..160), or on the held-item frame (x -30..30, y -60..20).
+const img = src => `<image href="${src}" x="0" y="-20" width="150" height="180"/>`;
+const heldImg = src => `<image href="${src}" x="-30" y="-60" width="60" height="80"/>`;
+// Clothing: drawn on the body (clipped to it), under neckwear, eyes and mouth. `free` is drawn unclipped (a painted dress can flare out).
+const SHIRT = 'M30 112 Q88 126 146 112 L146 170 L30 170 Z';
+const CLOTHES = {
+  none: { label: 'None', svg: '' },
+  tshirt: { label: 'T-shirt', svg: `<path d="${SHIRT}" style="fill:var(--a)"/><path d="M30 112 Q88 126 146 112" fill="none" style="stroke:var(--a2)" stroke-width="4"/><polygon transform="translate(96 142)" points="${'0,-7 2,-2.2 7,-2.2 3,1 4.4,6 0,3 -4.4,6 -3,1 -7,-2.2 -2,-2.2'}" fill="#fff" opacity=".85"/>` },
+  hoodie: { label: 'Hoodie', svg: `<path d="M30 104 Q88 122 146 104 L146 170 L30 170 Z" style="fill:var(--a)"/><path d="M30 104 Q88 122 146 104" fill="none" style="stroke:var(--a2)" stroke-width="6"/>
+    <path d="M66 139 L110 139 L115 160 L61 160 Z" style="fill:var(--a2)" opacity=".55"/><path d="M82 120 L80.5 134 M94 120 L95.5 134" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><circle cx="80.4" cy="135.2" r="1.6" fill="#fff"/><circle cx="95.6" cy="135.2" r="1.6" fill="#fff"/>` },
+  overalls: { label: 'Overalls', svg: `<path d="M58 106 L74 128 M118 106 L102 128" stroke="#3d6bb3" stroke-width="6" stroke-linecap="round"/><path d="M30 144 L70 144 L70 126 L106 126 L106 144 L146 144 L146 170 L30 170 Z" fill="#3d6bb3"/>
+    <rect x="80" y="132" width="16" height="10" rx="1.5" fill="none" stroke="#2a4f8a" stroke-width="1.3" stroke-dasharray="2 1.4"/><circle cx="74" cy="128.5" r="2.3" fill="#ffd23f" stroke="#b9860b"/><circle cx="102" cy="128.5" r="2.3" fill="#ffd23f" stroke="#b9860b"/><path d="M88 150 L88 170" stroke="#2a4f8a" stroke-width="1.2"/>` },
+  tuxedo: { label: 'Tuxedo', svg: `<path d="M30 106 Q88 118 146 106 L146 170 L30 170 Z" fill="#1d1e26"/><path d="M73 113 L88 152 L103 113 Q88 118 73 113 Z" fill="#fff"/>
+    <path d="M73 113 L88 152 L79 116 Z M103 113 L88 152 L97 116 Z" fill="#30323f"/><circle cx="88" cy="128" r="1.3" fill="#1d1e26"/><circle cx="88" cy="137" r="1.3" fill="#1d1e26"/><circle cx="88" cy="157" r="1.6" fill="#444757"/>` },
+  jumper: { label: 'Striped jumper', svg: `<path d="M30 106 Q88 120 146 106 L146 170 L30 170 Z" style="fill:var(--a)"/>${[124, 136, 148].map(y => `<rect x="30" y="${y}" width="116" height="5" fill="#fff" opacity=".8"/>`).join('')}
+    <path d="M30 106 Q88 120 146 106" fill="none" style="stroke:var(--a2)" stroke-width="5"/>` },
+  labcoat: { label: 'Lab coat', svg: `<path d="M30 106 Q88 116 146 106 L146 170 L30 170 Z" fill="#f4f6fb"/><path d="M79 113 L88 160 L97 113 Q88 117 79 113 Z" style="fill:var(--c)"/>
+    <path d="M79 113 L88 160 L97 113" fill="none" stroke="#c9cedb" stroke-width="1.4"/><rect x="58" y="136" width="14" height="11" fill="none" stroke="#c9cedb" stroke-width="1.3"/><path d="M61 136 L61 130" stroke="#2e6bd6" stroke-width="1.8" stroke-linecap="round"/><circle cx="101" cy="132" r="1.4" fill="#aab0c0"/><circle cx="101" cy="146" r="1.4" fill="#aab0c0"/>` },
+};
+// Held items: in the free hand (the right one; the left presses the buzzer). Origin = the grip, up = -y. `tip` is where effects start.
+// anim: magic, slash, eat, sing, hug, squeak, shake, pop
+const HELD = {
+  none: { label: 'Nothing', svg: '' },
+  wand: { label: 'Magic wand', anim: 'magic', tip: [0, -48.3], svg: `<g transform="translate(0 0) scale(1.15)"><rect x="-1.6" y="-37" width="3.2" height="44" rx="1.2" fill="#7a4a9e" stroke="#cbb3e6" stroke-width=".5"/><rect x="-1.7" y="-37" width="3.4" height="7" rx="1.2" fill="#fff"/><polygon transform="translate(0 -42)" points="${starPts(7, 3)}" fill="#ffd23f" stroke="#c99400" stroke-width="1"/></g>` },
+  sword: { label: 'Sword', anim: 'slash', txt: 'SHING!', tip: [0, -54], svg: `<path d="M-2.6 -10 L-2.6 -48 L0 -54 L2.6 -48 L2.6 -10 Z" fill="#e3e8f1" stroke="#8d95a8" stroke-width=".9"/><path d="M0 -12 L0 -48" stroke="#aeb5c6" stroke-width=".9"/><rect x="-9" y="-11.5" width="18" height="3.6" rx="1.4" fill="#d9a400" stroke="#9a7400" stroke-width=".7"/><rect x="-1.8" y="-8" width="3.6" height="12" fill="#6b3f22"/><circle cy="5.6" r="2.5" fill="#d9a400"/>` },
+  bat: { label: 'Baseball bat', anim: 'slash', txt: 'BONK!', tip: [0, -46], svg: `<path d="M-1.9 6 L-3 -14 Q-5 -40 -3.8 -46 Q0 -49.5 3.8 -46 Q5 -40 3 -14 L1.9 6 Z" fill="#dcaa72" stroke="#9b6a3a" stroke-width="1"/><ellipse cy="6.6" rx="3.4" ry="1.6" fill="#9b6a3a"/><path d="M-2.2 -2 L2.2 -4 M-2.3 2 L2.3 0" stroke="#24252e" stroke-width="1.4"/>` },
+  club: { label: 'Caveman club', anim: 'slash', txt: 'BONK!', tip: [0, -46], svg: `<path d="M-2.4 6 L-3.2 -12 Q-11 -30 -6.5 -44 Q0 -52 6.5 -44 Q11 -30 3.2 -12 L2.4 6 Z" fill="#8a5a33" stroke="#5c3a1e" stroke-width="1.2"/><circle cx="-3" cy="-30" r="1.6" fill="#5c3a1e"/><circle cx="3.5" cy="-38" r="1.3" fill="#5c3a1e"/><circle cx="2" cy="-22" r="1.1" fill="#5c3a1e"/>` },
+  lollipop: { label: 'Lollipop', anim: 'eat', tip: [0, -36.8], svg: `<g transform="translate(0 0) scale(1.15)"><rect x="-1" y="-25" width="2" height="31" rx="1" fill="#f4f0e6"/><circle cy="-32" r="9" fill="#ff3d7f"/><path d="M0 -32 m-1.5 0 a1.5 1.5 0 0 1 3 0 a3 3 0 0 1 -6 0 a4.5 4.5 0 0 1 9 0 a6 6 0 0 1 -12 0" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity=".9"/></g>` },
+  icecream: { label: 'Ice cream', anim: 'eat', tip: [0, -40], svg: `<g transform="translate(0 0) scale(1.25)"><path d="M-6.5 -13 L0 7 L6.5 -13 Z" fill="#e0a35a" stroke="#b07a3a" stroke-width=".8"/><path d="M-4.5 -9 L2.5 -1 M-1.5 -12 L4.5 -6 M4.5 -9 L-2.5 -1 M1.5 -12 L-4.5 -6" stroke="#b07a3a" stroke-width=".7"/><circle cy="-17" r="7.2" fill="#ffb6d0"/><circle cy="-27" r="6.4" fill="#7b4a2c"/><circle cx="1.5" cy="-34.5" r="2.4" fill="#e8343a"/><path d="M1.5 -36.5 q1 -3 3.5 -3.5" stroke="#2f7d32" stroke-width=".8" fill="none"/></g>` },
+  mic: { label: 'Microphone', anim: 'sing', tip: [0, -21], svg: `<g transform="translate(0 -3) scale(1.5)"><path d="M-2.6 -6 L-2 8 L2 8 L2.6 -6 Z" fill="#2a2c38"/><circle cy="-11" r="6.2" fill="#b8bfcd" stroke="#7d8499" stroke-width="1"/><path d="M-5 -13 H5 M-5.6 -10 H5.6 M-4.6 -7 H4.6 M-2 -16.5 V-5.5 M2 -16.5 V-5.5" stroke="#7d8499" stroke-width=".6"/></g>` },
+  teddy: { label: 'Teddy bear', anim: 'hug', tip: [0, -30], svg: `<g transform="translate(0 0) scale(1.5)"><circle cx="-5.6" cy="-25" r="3" fill="#b07a4a"/><circle cx="5.6" cy="-25" r="3" fill="#b07a4a"/><ellipse cy="-5" rx="8" ry="9" fill="#b07a4a"/><circle cy="-19" r="7" fill="#c48b58"/><ellipse cy="-16.5" rx="3.2" ry="2.4" fill="#ecd2b0"/><circle cy="-17.3" r="1" fill="#2a1a10"/><circle cx="-2.6" cy="-21" r=".9" fill="#2a1a10"/><circle cx="2.6" cy="-21" r=".9" fill="#2a1a10"/><ellipse cy="-4" rx="4.5" ry="5" fill="#ecd2b0" opacity=".7"/></g>` },
+  duck: { label: 'Rubber duck', anim: 'squeak', tip: [2.9, -28.2], svg: `<g transform="translate(0 -5) scale(1.45)"><ellipse cy="-5" rx="9.5" ry="7" fill="#ffd23f" stroke="#e0a800" stroke-width=".8"/><circle cx="3.5" cy="-14.5" r="5.6" fill="#ffd23f" stroke="#e0a800" stroke-width=".8"/><path d="M8 -14 Q12.5 -13.5 12 -11.5 Q10 -10.5 7.8 -11.6 Z" fill="#ff8a3d"/><circle cx="5" cy="-16" r="1" fill="#24252e"/><path d="M-6 -6 Q-2 -2 3 -5" stroke="#e0a800" stroke-width="1" fill="none"/></g>` },
+  maracas: { label: 'Maracas', anim: 'shake', tip: [0, -29.7], svg: `<g transform="translate(0 0) scale(1.35)"><rect x="-1.4" y="-12" width="2.8" height="18" rx="1" fill="#8a5a33"/><ellipse cy="-20" rx="7" ry="9" fill="#e8343a" stroke="#a81e24" stroke-width=".8"/><path d="M-6.6 -20 L-4 -23 L-1.3 -20 L1.3 -23 L4 -20 L6.6 -23" stroke="#ffd23f" stroke-width="1.6" fill="none"/><path d="M-5 -14 L5 -14" stroke="#39e75f" stroke-width="1.4"/></g>` },
+  popper: { label: 'Party popper', anim: 'pop', tip: [0, -28.4], svg: `<g transform="translate(0 0) scale(1.35)"><path d="M-2.4 6 L-8 -20 L8 -20 L2.4 6 Z" fill="#a66bff" stroke="#6a3fc0" stroke-width=".8"/><path d="M-6.8 -14 L6.8 -14 M-5.4 -7 L5.4 -7 M-4 0 L4 0" stroke="#ffd23f" stroke-width="2"/><ellipse cy="-20" rx="8" ry="2" fill="#5a2fa8"/><path d="M0 6 q2 4 -1 7" stroke="#fff" stroke-width=".8" fill="none"/></g>` },
+};
 const dome = (fill, extra = '') => `<path d="M17 148 L17 140 Q28 129 39 140 L39 148 Z" ${fill}/>${extra}`;
 const shine = o => `<path d="M22 137 Q26 134 31 134" stroke="#fff" stroke-width="2" opacity="${o}" fill="none" stroke-linecap="round"/>`;
 const BUTTONS = {
@@ -283,6 +318,7 @@ const REACT = {
   wow: { l: [0, 0, 0, 0], pupil: .55, eyeScale: 1.15, mouth: 'bigo' },
   chomp: { l: [0, 0, .3, 0], mouth: 'chomp' },
   chew: { rep: 'laugh', mouth: 'flat', blush: 1 },
+  fierce: { l: [.35, 24, .12, 0], mouth: 'grit', gaze: [.9, -.4] },
   boom: { rep: 'spiral', mouth: 'o' },
 };
 
@@ -316,11 +352,13 @@ function eyeSVG(e, i, uid, cfg) {
 }
 const part = (p, u) => typeof p === 'function' ? p(u) : (p || '');
 function charSVG(cfg, uid, vb = '0 0 150 160') {
-  const S = SHAPES[cfg.shape], B = BUTTONS[cfg.button], G = GLOVES[cfg.arms].svg, N = NECK[cfg.neck];
+  const S = SHAPES[cfg.shape], B = BUTTONS[cfg.button], G = GLOVES[cfg.arms].svg, N = NECK[cfg.neck], C = CLOTHES[cfg.clothes || 'none'], H = HELD[cfg.held || 'none'];
+  const heldSVG = H.svg ? `<g transform="rotate(10)"><g class="heldIn" style="transform-origin:0px 0px">${part(H.svg, uid)}<circle class="hit" cy="-18" r="16" fill="transparent"/><circle class="tip" cx="${H.tip[0]}" cy="${H.tip[1]}" r=".01" fill="none"/></g></g>` : '';
   const tears = S.eyes.slice(0, 2).map((e, i) => `<g transform="translate(${e.x + e.r * .55} ${e.y + e.r * .7})"><path class="tear ${i ? 't2' : ''}" d="M0 0 Q-3 5 0 8 Q3 5 0 0Z" fill="#7fd3ff"/></g>`).join('');
   const arm = (cls, d) => `<g class="arm ${cls}"><path d="${d}" fill="none" style="stroke:var(--c2)" stroke-width="8.6" stroke-linecap="round"/><path d="${d}" fill="none" style="stroke:var(--c)" stroke-width="6" stroke-linecap="round"/></g>`;
   const mouths = Object.entries(MOUTHS).map(([k, s]) => `<g class="m m-${k}">${s}</g>`).join('');
   return `<svg class="chsvg ${LOOKS[cfg.look].glow || ''}" viewBox="${vb}" xmlns="http://www.w3.org/2000/svg">
+  <defs><clipPath id="${uid}bd"><path d="${BODY}"/></clipPath></defs>
   <g class="hop"><g class="bob"><g class="back">${part(N.back, uid)}</g></g></g>
   <g class="btn"><g class="cap">${B.cap}</g>${part(B.base, uid)}</g>
   <g class="hop"><g class="bob">
@@ -328,6 +366,7 @@ function charSVG(cfg, uid, vb = '0 0 150 160') {
     <path d="${BODY}" style="fill:var(--c)"/>
     <ellipse cx="73" cy="55" rx="10" ry="5" fill="#fff" opacity=".16" transform="rotate(-32 73 55)"/>
     <g class="blush"><ellipse cx="63" cy="96" rx="6" ry="3.5"/><ellipse cx="114" cy="96" rx="6" ry="3.5"/></g>
+    <g class="clothes"><g clip-path="url(#${uid}bd)">${part(C.svg, uid)}</g>${part(C.free, uid)}</g>
     <g class="neck">${part(N.svg, uid)}</g>
     <g class="eyes">${S.eyes.map((e, i) => eyeSVG(e, i, uid, cfg)).join('')}</g>
     <g class="mouth">${mouths}</g>
@@ -338,7 +377,7 @@ function charSVG(cfg, uid, vb = '0 0 150 160') {
       <g class="fx-steam"><circle class="puff" cx="64" cy="40" r="5"/><circle class="puff p2" cx="113" cy="40" r="5"/></g>
     </g>
     <g class="arm armLf"><g class="palmarm"><path d="M60 112 Q38 108 29 130" fill="none" style="stroke:var(--c2)" stroke-width="8.6" stroke-linecap="round"/><path d="M60 112 Q38 108 29 130" fill="none" style="stroke:var(--c)" stroke-width="6" stroke-linecap="round"/></g><g transform="translate(29 130) rotate(22)">${G}</g></g>
-    <g class="arm armRf"><g transform="translate(135 138) rotate(-8) scale(-1 1)">${G}</g></g>
+    <g class="arm armRf"><g transform="translate(135 138) rotate(-8)">${heldSVG}<g transform="scale(-1 1)">${G}</g></g></g>
     <g class="hat">${part(HATS[cfg.hat].svg, uid)}</g>
     <g class="starslot"></g>
   </g></g>
@@ -388,7 +427,16 @@ class Char {
     this.ptr = { x: innerWidth / 2, y: innerHeight / 3 }; this.ptrT = { ...this.ptr }; this.ptrNext = 0;
     this.el = document.createElement('div'); this.el.className = 'ch' + (this.you ? ' you' : '');
     this.render(); chars.add(this); this.blinkLoop();
-    if (this.you) this.el.addEventListener('click', ev => { ev.stopPropagation(); opts.onClick ? opts.onClick() : openMoods(this); });
+    if (this.you) this.el.addEventListener('click', ev => {
+      ev.stopPropagation();
+      if (opts.onClick) return opts.onClick();
+      // Your own held item: click it to use it (everyone sees it when it's in the strip)
+      if (this.cfg.held && this.cfg.held !== 'none' && ev.target.closest && ev.target.closest('.armRf')) {
+        if (this.useItem() && onItem && [...strip.values()].includes(this)) onItem();
+        return;
+      }
+      openMoods(this);
+    });
   }
   render() {
     setVars(this.el, this.cfg);
@@ -396,7 +444,7 @@ class Char {
     this.el.innerHTML = '<div class="behind"></div>' + charSVG(this.cfg, this.uid) + '<div class="fx"></div><div class="name"></div>';
     this.el.querySelector('.name').textContent = this.name;
     const q = s => this.el.querySelector(s);
-    this.svg = q('svg'); this.fx = q('.fx'); this.behind = q('.behind'); this.hopG = [...this.el.querySelectorAll('.hop')]; this.cap = q('.cap'); this.slot = q('.starslot');
+    this.svg = q('svg'); this.fx = q('.fx'); this.behind = q('.behind'); this.hopG = [...this.el.querySelectorAll('.hop')]; this.cap = q('.cap'); this.slot = q('.starslot'); this.heldIn = q('.heldIn');
     const delay = `-${rnd(0, 2.8).toFixed(2)}s`; this.svg.querySelectorAll('.bob').forEach(b => { b.style.animationDelay = delay; });
     this.arms = { L: [q('.armLb'), q('.armLf')], R: [q('.armRb'), q('.armRf')] };
     this.arms.L.forEach(a => a.style.transformOrigin = '56px 114px');
@@ -470,9 +518,45 @@ class Char {
   jump(h = 12, dur = 560) { return this.body([{ transform: 'translateY(0) scale(1,1)' }, { transform: `translateY(-${h}px) scale(.95,1.06)`, offset: .35 }, { transform: 'translateY(0) scale(1.07,.93)', offset: .75 }, { transform: 'translateY(0) scale(1,1)' }], dur); }
   async run(fn) {
     const id = ++this.seq; const w = async ms => { await sleep(ms); if (this.seq !== id) throw 0; };
-    this.slot.innerHTML = ''; this.svg.classList.remove('palming', 'sooty');
+    this.slot.innerHTML = ''; this.svg.classList.remove('palming', 'sooty'); this.running = id;
     try { await fn(w); } catch (e) { if (e !== 0) console.error(e); return; }
-    this.setReact(null); this.armTo('L', 0, 260); this.armTo('R', 0, 260); this.capTo(0, 200);
+    this.running = 0;
+    this.setReact(null); this.armTo('L', 0, 260); this.armTo('R', 0, 260); this.capTo(0, 200); this.heldTo('none', 260);
+  }
+  heldTo(to, dur, easing = 'ease-out') {   // the item turns or squashes in the hand
+    const g = this.heldIn; if (!g) return;
+    const from = getComputedStyle(g).transform; g.getAnimations().forEach(a => a.cancel());
+    g.animate([{ transform: from === 'none' ? 'none' : from }, { transform: to }], { duration: dur, easing, fill: 'forwards' });
+  }
+  heldSeq(list, dur, easing = 'ease-in-out') { const g = this.heldIn; if (!g) return; g.getAnimations().forEach(a => a.cancel()); g.animate(list.map(x => ({ transform: x })), { duration: dur, easing, fill: 'forwards' }); }
+  tipPct() {
+    const t = this.el.querySelector('.tip'); if (!t) return [90, 55];
+    const r = t.getBoundingClientRect(), e = this.el.getBoundingClientRect();
+    return [(r.left - e.left) / e.width * 100, (r.top - e.top) / e.height * 100];
+  }
+  burst(cls, n, chars, cols, spread = 1, at = this.tipPct()) {
+    const k = this.k;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + rnd(-.3, .3), d = rnd(18, 38) * k * spread;
+      this.part(cls, at[0], at[1], [{ transform: 'translate(-50%,-50%) scale(.3)', opacity: 0 }, { transform: `translate(-50%,-50%) translate(${f1(Math.cos(a) * d * .6)}px,${f1(Math.sin(a) * d * .6)}px) scale(1.1)`, opacity: 1, offset: .4 }, { transform: `translate(-50%,-50%) translate(${f1(Math.cos(a) * d)}px,${f1(Math.sin(a) * d - 8 * k)}px) scale(.5)`, opacity: 0 }], rnd(600, 900), 'ease-out', { color: pick(cols) }, pick(chars));
+    }
+  }
+  rise(cls, ch, col, at, n = 1) {
+    const k = this.k;
+    for (let i = 0; i < n; i++) {
+      const dx = rnd(-14, 14) * k, T = (x, y, s) => `translate(-50%,-50%) translate(${f1(x)}px,${f1(y)}px) scale(${s})`;
+      this.part(cls, at[0], at[1], [{ transform: T(0, 0, .4), opacity: 0 }, { transform: T(dx * .4, -14 * k, 1), opacity: 1, offset: .25 }, { transform: T(dx, -48 * k, .9), opacity: 0 }], rnd(1000, 1300), 'ease-out', { color: col }, ch);
+    }
+  }
+  say(txt, at, col = '#fff') {
+    const k = this.k, T = (y, s, r) => `translate(-50%,-50%) translate(0px,${f1(y)}px) scale(${s}) rotate(${r}deg)`;
+    this.part('itemtxt', at[0], at[1], [{ transform: T(0, .2, -10), opacity: 0 }, { transform: T(-6 * k, 1.15, -6), opacity: 1, offset: .2 }, { transform: T(-12 * k, 1, -6), opacity: 1, offset: .7 }, { transform: T(-20 * k, 1, -6), opacity: 0 }], 950, 'ease-out', { color: col }, txt);
+  }
+  // Click your own held item: an animation that fits it. Ignored while another animation runs.
+  useItem() {
+    const H = HELD[this.cfg.held]; if (!H || !H.anim || this.running) return false;
+    this.run(w => ITEM_ANIMS[H.anim](this, w, H));
+    return true;
   }
   press(w) { this.setReact('press'); this.armTo('L', -13, 90, 'ease-in'); this.capTo(5, 90, 'ease-in'); return w(90); }
   release() { this.capTo(0, 280, 'cubic-bezier(.3,1.7,.5,1)'); this.armTo('L', 0, 260); }
@@ -633,6 +717,75 @@ class Char {
   }
 }
 
+/* ---------- Held item animations. The item's angle in the hand: aim(arm, world) = world - arm - 2 ---------- */
+const aim = (arm, world) => `rotate(${world - arm - 2}deg)`;
+const MOUTH_AT = [59, 62];   // the mouth, in % of the character box
+const ITEM_ANIMS = {
+  async magic(c, w) {
+    c.setReact('joy', { el: c.el.querySelector('.tip') }); c.armTo('R', -70, 260, 'cubic-bezier(.3,1.4,.6,1)'); c.heldTo(aim(-70, -10), 260); await w(270);
+    c.heldSeq([aim(-70, -10), aim(-70, -45), aim(-70, 25), aim(-70, -40), aim(-70, -10)], 700);
+    for (let i = 0; i < 3; i++) { await w(190); c.burst('spark', 6, ['✦', '✧', '★'], ['#ffd23f', '#fff', '#a66bff', '#2ec5f0']); }
+    c.sparkles('#ffd23f', 8); c.jump(6, 460); await w(650);
+  },
+  async slash(c, w, H) {
+    c.setReact('fierce'); c.armTo('R', -100, 320, 'ease-in-out'); c.heldTo(aim(-100, -80), 320, 'ease-in-out'); await w(380);
+    c.armTo('R', 35, 170, 'cubic-bezier(.5,0,.9,.4)'); c.heldTo(aim(35, 75), 170, 'cubic-bezier(.5,0,.9,.4)');
+    c.part('whoosh', 84, 44, [{ transform: 'translate(-50%,-50%) rotate(-80deg)', opacity: 0 }, { transform: 'translate(-50%,-50%) rotate(0deg)', opacity: .9, offset: .5 }, { transform: 'translate(-50%,-50%) rotate(40deg)', opacity: 0 }], 330, 'ease-out');
+    await w(170);
+    c.body([0, 3, -3, 2, 0].map(d => ({ transform: `translateX(${d}px)` })), 300, 'linear');
+    c.burst('spark', 6, ['✦'], ['#fff', '#ffd23f'], .8); c.say(H.txt || 'BAM!', [96, 40], '#ffd23f'); await w(800);
+  },
+  async eat(c, w) {
+    c.setReact('wow', { el: c.el.querySelector('.tip') }); c.armTo('R', 100, 380, 'ease-in-out'); c.heldTo(aim(100, -16), 380, 'ease-in-out'); await w(420);
+    for (let i = 0; i < 3; i++) {
+      c.setReact('chomp'); await w(160);
+      c.setReact('chew'); c.body([{ transform: 'scale(1.05,.95)' }, { transform: 'none' }], 300);
+      if (i === 1) c.say('nom', [74, 50], '#fff');
+      await w(300);
+    }
+    c.setReact('joy'); c.rise('note', '♥', '#ff3d7f', MOUTH_AT, 3); await w(500);
+  },
+  async sing(c, w) {
+    c.setReact('cheer'); c.armTo('R', 100, 380, 'ease-in-out'); c.heldTo(aim(100, -16), 380, 'ease-in-out'); await w(400);
+    c.body([0, -3, 3, -3, 3, 0].map(d => ({ transform: `rotate(${d}deg)` })), 1300, 'ease-in-out');
+    for (let i = 0; i < 6; i++) { c.rise('note', pick(['♪', '♫', '♬']), pick(['#ffd23f', '#2ec5f0', '#ff3d7f', '#fff']), [MOUTH_AT[0] + 6, MOUTH_AT[1] - 6]); await w(210); }
+    await w(200);
+  },
+  async hug(c, w) {
+    c.setReact('joy'); c.armTo('R', 100, 380, 'ease-in-out'); c.heldTo(aim(100, 0), 380, 'ease-in-out'); await w(400);
+    c.body([0, -4, 4, -4, 0].map(d => ({ transform: `rotate(${d}deg)` })), 1100, 'ease-in-out');
+    for (let i = 0; i < 4; i++) { c.rise('note', '♥', pick(['#ff3d7f', '#ff7aa8']), [62, 70]); await w(240); }
+    await w(300);
+  },
+  async squeak(c, w) {
+    c.setReact('wow', { el: c.el.querySelector('.tip') }); c.armTo('R', -40, 220); c.heldTo(aim(-40, 0), 220); await w(240);
+    for (let i = 0; i < 3; i++) {
+      c.heldSeq([aim(-40, 0), aim(-40, 0) + ' scale(1.25,.7)', aim(-40, 0)], 240, 'ease-out');
+      if (!i) c.say('SQUEAK!', [94, 34], '#ffd23f');
+      c.rise('note', '♪', '#fff', c.tipPct());
+      await w(300);
+    }
+    c.setReact('joy'); c.jump(8, 500); await w(600);
+  },
+  async shake(c, w) {
+    c.setReact('cheer'); c.armTo('R', -60, 220); c.heldTo(aim(-60, 0), 220); await w(220);
+    c.armWave('R', -60, -35, 1000); c.body([0, -5, 0, -5, 0, -5, 0].map(d => ({ transform: `translateY(${d}px)` })), 1000, 'ease-in-out');
+    for (let i = 0; i < 6; i++) { c.rise('note', pick(['♪', '♫']), pick(['#ffd23f', '#39e75f', '#ff3d7f']), c.tipPct()); await w(170); }
+    await w(150);
+  },
+  async pop(c, w) {
+    c.setReact('wow', { el: c.el.querySelector('.tip') }); c.armTo('R', -110, 280, 'cubic-bezier(.3,1.4,.6,1)'); c.heldTo(aim(-110, -15), 280); await w(320);
+    c.heldSeq([aim(-110, -15), aim(-110, -30), aim(-110, -15)], 260, 'ease-out');
+    const at = c.tipPct(), cols = [c.cfg.color, '#ffd23f', '#2ec5f0', '#ff3d7f', '#39e75f', '#fff'], k = c.k;
+    for (let i = 0; i < 20; i++) {
+      const a = (-90 + rnd(-50, 50)) * Math.PI / 180, sp = rnd(40, 100) * k, dx = Math.cos(a) * sp, dy = Math.sin(a) * sp, r = rnd(-540, 540);
+      const T = (x, y, rr) => `translate(-50%,-50%) translate(${f1(x)}px,${f1(y)}px) rotate(${f1(rr)}deg)`;
+      c.part('conf', at[0], at[1], [{ transform: T(0, 0, 0), opacity: 1 }, { transform: T(dx * .7, dy, r / 2), opacity: 1, offset: .45 }, { transform: T(dx, dy + 70 * k, r), opacity: 0 }], rnd(900, 1400), 'cubic-bezier(.15,.75,.4,1)', { background: pick(cols), width: rnd(4, 7) + 'px', height: rnd(6, 10) + 'px' });
+    }
+    c.say('POP!', [at[0], at[1] - 8], '#ff3d7f'); c.setReact('cheer'); c.jump(10, 520); await w(1000);
+  },
+};
+
 /* ---------- Mood picker ---------- */
 let pop = null;
 function closeMoods() { if (pop) { pop.remove(); pop = null; } }
@@ -659,10 +812,10 @@ addEventListener('scroll', closeMoods, { passive: true });
 
 
 /* ---------- Your saved look ---------- */
-const TABLES = { shape: SHAPES, look: LOOKS, hat: HATS, neck: NECK, arms: GLOVES, button: BUTTONS };
+const TABLES = { shape: SHAPES, look: LOOKS, hat: HATS, neck: NECK, clothes: CLOTHES, arms: GLOVES, held: HELD, button: BUTTONS };
 const hex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 function valid(c) {
-  const o = { color: pick(COLORS), accent: pick(ACCENTS), shape: 'round', look: 'classic', hat: 'none', neck: 'none', arms: 'noodle', button: 'flat' };
+  const o = { color: pick(COLORS), accent: pick(ACCENTS), shape: 'round', look: 'classic', hat: 'none', neck: 'none', clothes: 'none', arms: 'noodle', held: 'none', button: 'flat' };
   if (c && typeof c === 'object') { for (const k of Object.keys(TABLES)) if (Object.prototype.hasOwnProperty.call(TABLES[k], c[k])) o[k] = c[k]; if (hex(c.color)) o.color = c.color; if (hex(c.accent)) o.accent = c.accent; }
   return o;
 }
@@ -670,6 +823,7 @@ const validMood = m => Object.prototype.hasOwnProperty.call(MOODS, m) ? m : 'nor
 let mine = (() => { let c = null; try { c = JSON.parse(localStorage.getItem('nd_char')); } catch { /* ignore */ } return { cfg: valid(c), mood: validMood(localStorage.getItem('nd_mood')) }; })();
 localStorage.setItem('nd_char', JSON.stringify(mine.cfg));
 let onMine = () => {};
+let onItem = null;   // called when you use your held item in the strip, so the others see it
 function setMine(cfg, mood) {
   if (cfg) mine.cfg = cfg; if (mood) mine.mood = mood;
   localStorage.setItem('nd_char', JSON.stringify(mine.cfg)); localStorage.setItem('nd_mood', mine.mood);
@@ -712,14 +866,14 @@ function renderOpts() {
   const eyeVb = mine.cfg.shape === 'three' ? '44 46 88 62' : '44 54 88 56';
   optsEl.append(swRow('Colour', 'color', COLORS), swRow('Accent', 'accent', ACCENTS),
     chipRow('Eye shape', 'shape', SHAPES, '44 46 88 62'), chipRow('Eye look', 'look', LOOKS, eyeVb),
-    chipRow('Hat', 'hat', HATS, '30 -12 118 90'), chipRow('Neckwear', 'neck', NECK, '30 86 118 76'),
-    chipRow('Arms / hands', 'arms', GLOVES, '0 60 150 100'), chipRow('Button', 'button', BUTTONS, '0 104 80 56'));
+    chipRow('Hat', 'hat', HATS, '30 -12 118 90'), chipRow('Neckwear', 'neck', NECK, '30 86 118 76'), chipRow('Clothing', 'clothes', CLOTHES, '30 92 118 72'),
+    chipRow('Arms / hands', 'arms', GLOVES, '0 60 150 100'), chipRow('Held item', 'held', HELD, '96 74 64 80'), chipRow('Button', 'button', BUTTONS, '0 104 80 56'));
   optsEl.scrollTop = keep;
 }
 function builderEl() {
   if (buildEl) return buildEl;
   buildEl = document.createElement('div'); buildEl.className = 'chbuild';
-  buildEl.innerHTML = `<div class="chb-side"><div class="chb-prev"><div class="chb-hint">Click it to change its mood</div></div></div>
+  buildEl.innerHTML = `<div class="chb-side"><div class="chb-prev"><div class="chb-hint">Click it to change its mood, or its held item to try it</div></div></div>
     <div class="chb-opts"></div>`;
   optsEl = buildEl.querySelector('.chb-opts');
   preview = new Char(mine.cfg, '', { you: true }); preview.setMood(mine.mood); preview.onMood = m => setMine(null, m);
@@ -734,7 +888,7 @@ function cardElOf() {
   cardEl = document.createElement('div'); cardEl.id = 'chbuild'; cardEl.className = 'chmini'; cardEl.setAttribute('data-own', '');
   cardEl.innerHTML = `<div class="chmini-prev" title="Design your character"></div>
     <div class="chmini-txt"><button type="button" class="btn">✎ Design your character</button>
-    <p class="muted small">Colour, eyes, hat, neckwear, arms and button. Everyone sees it at the bottom of the screen during the game.</p></div>`;
+    <p class="muted small">Colour, eyes, hat, neckwear, clothing, hands, held item and button. Everyone sees it at the bottom of the screen during the game.</p></div>`;
   const c = new Char(mine.cfg, '', { you: true, onClick: openDesigner }); c.setMood(mine.mood);
   cardEl.querySelector('.chmini-prev').append(c.el);
   cardEl.querySelector('button').onclick = openDesigner;
@@ -800,6 +954,7 @@ function play(key, kind, arg, winnerKey) {
   else if (kind === 'late') c.buzzLate(['sad', 'palm', 'grump'].includes(arg) ? arg : 'sad', strip.get(winnerKey));
   else if (kind === 'decade') c.decade(String(arg));
   else if (kind === 'token') c.token();
+  else if (kind === 'item') { if (!c.you) c.useItem(); }   // your own already played when you clicked
   return true;
 }
 
@@ -841,6 +996,6 @@ requestAnimationFrame(tick);
 return {
   mine: () => ({ cfg: mine.cfg, mood: mine.mood }), onChange: f => { onMine = f; },
   valid, validMood, mount, setStrip, play, has: k => strip.has(k), REACTS,
-  setTaken, pointer, onPointer: f => { onPtr = f; },
+  setTaken, pointer, onPointer: f => { onPtr = f; }, onItem: f => { onItem = f; },
 };
 })();

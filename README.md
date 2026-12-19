@@ -82,6 +82,8 @@ Once the game starts the whole room stands at the bottom of every screen. Buzzin
 button (each button has its own effect: confetti, pixels, paint, spores, money, a siren or an explosion);
 buzzing just too late gets a sad, facepalm or grumpy reaction; winning a decade card has it eat a star with the
 decade on it; a token gets a cheer; emojis rise from the sender's head. Its eyes follow its player's pointer.
+Clothing and neckwear are separate slots, so both can be worn. The free hand can hold an item (wand, sword, lollipop,
+microphone, teddy and more): click your own to use it, and everyone sees the animation.
 Messages go through a temporary
 [Supabase](https://supabase.com) Realtime channel (free plan); nothing is stored, and the room is gone when everyone
 leaves. The project's address and publishable key are in `js/config.js`.
