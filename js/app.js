@@ -35,6 +35,7 @@
   // ---------- state ----------
   const DEFAULTS = {
     players: ['', ''],
+    chars: [],                // local play: each player's character, same order as players: { id, cfg, mood }
     decades: [1960, 1970, 1980, 1990, 2000, 2010, 2020],
     source: 'preview',        // 'preview' | 'spotify'
     previewOut: 'here',       // 'here' | 'qr'
@@ -228,7 +229,10 @@
   function startGame(samePlayers) {
     finalizeGame();
     const roster = isOnline() ? onlineRoster() : null;
-    const names = roster ? roster.map(x => x.name) : samePlayers ? G.players.map(p => p.name) : S.players.map(n => n.trim()).filter(Boolean);
+    ensureChars(); if (samePlayers) ensureLooks();
+    const local = roster ? null : samePlayers ? G.players.map(p => ({ name: p.name, cid: p.cid, look: localLook(p) }))
+      : S.players.map((n, i) => ({ name: n.trim(), cid: (S.chars[i] || {}).id, look: S.chars[i] })).filter(x => x.name);
+    const names = (roster || local).map(x => x.name);
     if (roster && roster.length < 2 && !confirm('Nobody has joined yet. Start anyway?')) return;
     if (!names.length) return flash('Add at least one player.', 'bad');
     if (!S.decades.length) return flash('Pick at least one decade.', 'bad');
@@ -247,15 +251,16 @@
     }
     if (S.source === 'spotify' && !isOnline() && !SpotifyApi.isConnected()) return flash('Connect Spotify first, or switch to Quick previews.', 'bad');
     stopPlayback();
-    // Online, each player keeps their character's colour on the board too (if two picked the same, the later one gets a free colour).
+    // Each player keeps their character's colour on the board too (if two picked the same, the later one gets a free colour).
     const usedC = new Set();
     const colorFor = i => {
-      const c = roster && window.NDChars ? (lookOf(roster[i].gid).cfg || {}).color : null;
+      const c = window.NDChars ? ((roster ? lookOf(roster[i].gid) : local[i].look || {}).cfg || {}).color : null;
       const pickC = c && !usedC.has(c) ? c : COLORS.find(x => !usedC.has(x)) || COLORS[i % COLORS.length];
       usedC.add(pickC); return pickC;
     };
     G = {
-      players: names.map((name, i) => ({ id: 'p' + i, name, color: colorFor(i), cards: {}, tokens: START_TOKENS, points: 0, won: [], gid: roster ? roster[i].gid : undefined })),
+      players: names.map((name, i) => ({ id: 'p' + i, name, color: colorFor(i), cards: {}, tokens: START_TOKENS, points: 0, won: [], gid: roster ? roster[i].gid : undefined,
+        ...(local && local[i].look ? { cid: local[i].cid, look: { cfg: local[i].look.cfg, mood: local[i].look.mood } } : {}) })),
       mode: MODES[S.mode] ? S.mode : 'cards',
       need: +S.need || 1,
       answerRule: S.answerRule === 'both' ? 'both' : 'either',
@@ -317,9 +322,10 @@
   // Characters (online): each player's look, the strip at the bottom, and the animations every screen plays.
   const looks = {};   // gid -> { cfg, mood } (the host's own comes from NDChars.mine())
   const lookOf = gid => gid === 'host' && window.NDChars ? NDChars.mine() : looks[gid] || {};
-  function fx(k, who, a, w) {
-    if (!isOnline() || !window.NDChars) return;
-    NDOnline.send({ t: 'fx', k, who, a, w });
+  function fx(k, p, a, w) {   // p = the player it happens to
+    if (!window.NDChars) return;
+    const who = isOnline() ? p.name : p.id;   // the strip's keys: names online, ids in local play (two players may share a name)
+    if (isOnline()) NDOnline.send({ t: 'fx', k, who, a, w });
     NDChars.play(who, k, a, w);
   }
   // A player used their held item: everyone else plays it too (at most about once a second per player).
@@ -328,7 +334,7 @@
     if (!G || ui.screen !== 'game') return;
     const p = G.players.find(x => x.gid === gid), now = Date.now();
     if (!p || now - (itemAt[gid] || 0) < 1000) return;
-    itemAt[gid] = now; fx('item', p.name);
+    itemAt[gid] = now; fx('item', p);
   }
   if (window.NDChars) NDChars.onItem(() => onlineItem('host'));
   function charsMap() {
@@ -339,13 +345,107 @@
   }
   function hostStrip() {
     if (!window.NDChars) return;
-    if (!isOnline() || !NDOnline.isHosting()) return NDChars.setStrip([]);
+    if (!isOnline()) return localStrip();
+    NDChars.setMinis([]);
+    if (!NDOnline.isHosting()) return NDChars.setStrip([]);
     const taken = {};
     for (const x of onlineRoster()) if (x.gid !== 'host' && (lookOf(x.gid).cfg || {}).color) taken[lookOf(x.gid).cfg.color] = x.name;
     NDChars.setTaken(taken);
     if (!(G && ui.screen === 'game')) return NDChars.setStrip([]);   // the strip only shows once the game is on
     NDChars.setStrip(G.players.filter(p => p.gid).map(p => ({ key: p.name, name: p.name, color: p.color, ...lookOf(p.gid), you: p.gid === 'host' })));
   }
+
+  // ---------- local play: characters and buzzing ----------
+  // Every player in setup has a character of their own, kept in S.chars in the same order as S.players.
+  function ensureChars() {
+    if (!window.NDChars) return;
+    S.chars = S.chars || [];
+    let added = false;
+    S.players.forEach((_, i) => {
+      if (S.chars[i]) return;
+      const used = S.chars.filter(Boolean).map(c => c.cfg.color);
+      const color = NDChars.COLORS.find(c => !used.includes(c)) || NDChars.COLORS[i % NDChars.COLORS.length];
+      S.chars[i] = { id: NDOnline.rid(), cfg: NDChars.valid({ color }), mood: 'normal' };
+      added = true;
+    });
+    if (added) saveS();
+  }
+  // Players of a game that has no characters yet (saved before they existed, or started online) get one.
+  function ensureLooks() {
+    if (!G || !window.NDChars) return;
+    for (const p of G.players) if (!p.look) {
+      const l = p.gid ? lookOf(p.gid) : {};
+      p.look = { cfg: NDChars.valid(l.cfg || { color: p.color }), mood: NDChars.validMood(l.mood) };
+    }
+  }
+  const localLook = p => (p.cid && (S.chars || []).find(c => c && c.id === p.cid)) || p.look || {};
+  function localStrip() {
+    if (ui.screen !== 'game' || !G) {
+      ensureChars(); NDChars.setStrip([]);
+      return NDChars.setMinis(S.players.map((_, i) => ({ key: S.chars[i].id, cfg: S.chars[i].cfg, mood: S.chars[i].mood })));
+    }
+    ensureLooks();
+    const cfgOf = p => ({ ...localLook(p).cfg, color: p.color });
+    NDChars.setStrip(G.players.map(p => ({ key: p.id, name: p.name, color: p.color, cfg: cfgOf(p), mood: localLook(p).mood,
+      onMood: m => { localLook(player(p.id)).mood = m; saveS(); saveG(); localStrip(); } })));
+    NDChars.setMinis(G.round && G.round.asking ? G.players.map(p => ({ key: p.id, cfg: cfgOf(p), mood: localLook(p).mood })) : []);
+  }
+  // The designer for one player. Only colours nobody else in the list has can be picked.
+  function editChar(i) {
+    const c = S.chars[i]; if (!c) return;
+    const nameOf = j => (S.players[j] || '').trim() || `Player ${j + 1}`;
+    const taken = {};
+    S.chars.forEach((x, j) => { if (x && j !== i && j < S.players.length) taken[x.cfg.color] = nameOf(j); });
+    NDChars.edit({
+      title: `${nameOf(i)}'s character`, cfg: c.cfg, mood: c.mood, taken,
+      onChange: (cfg, mood) => {
+        c.cfg = cfg; c.mood = mood; saveS();
+        const p = G && !G.over && G.players.find(x => x.cid === c.id);   // a game is waiting behind setup: its board follows
+        if (p && !G.players.some(x => x !== p && x.color === cfg.color)) { p.color = cfg.color; if (G.round && G.round.buzz && G.round.buzz.pid === p.id) G.round.buzz.color = p.color; saveG(); }
+        localStrip();
+      },
+      onClose: () => { const b = document.querySelector(`[data-act="editChar"][data-i="${i}"]`); if (b) b.focus({ preventScroll: true }); },
+    });
+  }
+  // Buzzing in the room: BUZZ stops the song, then the host picks who it was. From there it's the online rules:
+  // a wrong answer costs a token and locks that player out for the round, and the song goes on.
+  const held = () => !!(G && G.round && G.round.status === 'playing' && (G.round.asking || G.round.buzz));
+  const canAnswer = p => !blockedNow(p.id) && !((G.round && G.round.locked) || []).includes(p.name);
+  function localBuzz() {
+    const r = G && G.round;
+    if (isOnline() || isPoints() || !r || r.status !== 'playing' || held() || G.over || !G.players.some(canAnswer)) return;
+    ui.askResume = ui.playing;
+    r.asking = true; saveG(); pausePlayback();
+  }
+  function buzzBy(pid) {
+    const r = G && G.round, p = player(pid);
+    if (!r || !r.asking || !p || !canAnswer(p)) return;
+    pushUndo();   // undo = back to picking who buzzed
+    r.asking = false; r.buzz = { pid: p.id, name: p.name, color: p.color, at: Date.now() };
+    log(`${p.name} buzzed`);
+    saveG(); render(); fx('buzz', p);
+  }
+  function buzzCancel() {
+    const r = G && G.round;
+    if (!r || !r.asking) return;
+    r.asking = false; saveG();
+    if (ui.askResume) resumePlayback(); else render();
+  }
+  function localBuzzHTML() {
+    const r = G.round, st = r ? r.status : 'idle';
+    if (st === 'playing' && r.asking) {
+      return `<div class="whobuzz"><h3>Who buzzed?</h3>${qrMode() ? '<p class="muted small">Pause the song on the phone too.</p>' : ''}
+        <div class="who">${G.players.map(p => {
+          const why = blockedNow(p.id) ? '🚫 blocked' : canAnswer(p) ? '' : 'locked out';
+          return `<button class="btn pbtn" data-key="wb-${p.id}" style="--c:${p.color}" data-act="buzzBy" data-p="${p.id}" ${why ? 'disabled' : ''}><span class="chspot" data-key="${p.id}" data-own></span><span>${esc(p.name)}${why ? `<small>${why}</small>` : ''}</span></button>`;
+        }).join('')}</div>
+        <button class="btn tiny ghost" data-act="buzzCancel">Nobody, keep playing</button></div>`;
+    }
+    const open = st === 'playing' && !r.buzz, any = open && G.players.some(canAnswer);
+    const why = open ? (any ? 'or press Space' : 'nobody left who can answer') : st === 'playing' ? 'someone is answering' : st === 'revealed' ? 'wait for the next song' : 'wait for the song';
+    return `<button class="buzz host" data-act="localBuzz" ${any ? '' : 'disabled'}>BUZZ<small>${why}</small></button>`;
+  }
+
   function onlinePlayer(gid, name) {
     return G && (G.players.find(p => p.gid === gid) || G.players.find(p => p.name === name));
   }
@@ -355,12 +455,12 @@
     const p = onlinePlayer(gid, name);
     if (r.buzz) {   // just too late: a disappointed character (once per player, within 2.5 seconds)
       ui.late = ui.late && ui.late.n === G.roundNo && ui.late.pid === r.buzz.pid ? ui.late : { n: G.roundNo, pid: r.buzz.pid, who: {} };
-      if (p && p.id !== r.buzz.pid && !ui.late.who[p.id] && Date.now() - (r.buzz.at || 0) < 2500) { ui.late.who[p.id] = 1; fx('late', p.name, ['sad', 'palm', 'grump'][Math.floor(Math.random() * 3)], r.buzz.name); }
+      if (p && p.id !== r.buzz.pid && !ui.late.who[p.id] && Date.now() - (r.buzz.at || 0) < 2500) { ui.late.who[p.id] = 1; fx('late', p, ['sad', 'palm', 'grump'][Math.floor(Math.random() * 3)], r.buzz.name); }
       return;
     }
     if (!p || (r.locked || []).includes(p.name) || blockedNow(p.id)) return;
     r.buzz = { pid: p.id, name: p.name, color: p.color, at: Date.now() };
-    fx('buzz', p.name);
+    fx('buzz', p);
     setTimeout(render, 2100);   // the 2-second "too late" window closes
     log(`${p.name} buzzed`);
     saveG(); voteReset(); pausePlayback(); render();   // a buzz stops any countdown and starts the votes over
@@ -370,7 +470,8 @@
   // The host's own BUZZ button (online, cards mode, when the host is one of the players).
   // It stays in place all game, greyed out between songs, so nothing jumps.
   function hostBuzzHTML() {
-    if (!isOnline() || (G.mode || 'cards') !== 'cards') return '';
+    if (isPoints()) return '';
+    if (!isOnline()) return localBuzzHTML();
     const me = onlinePlayer('host', hostName());
     if (!me) return '';
     const r = G.round, st = r ? r.status : 'idle';
@@ -536,7 +637,7 @@
     if (why !== true) log(`${why === 'room' ? 'The room skipped' : 'Skipped'} “${r.song.title}” (${r.song.year}): nobody gets it`);
     // A block lasts exactly one song, skipped or not. (It used to move on to the next song after a skip,
     // and since blocked players tend to vote Skip, it could go on forever.)
-    r.status = 'revealed'; r.skipped = true; r.winner = null; r.result = 'skipped'; r.buzz = null;
+    r.status = 'revealed'; r.skipped = true; r.winner = null; r.result = 'skipped'; r.buzz = null; r.asking = false;
     if (isPoints()) r.scored = true;
     ui.justRevealed = true; ui.showQR = false;
     recordRound(r);
@@ -604,10 +705,12 @@
   function log(text) { G.log.unshift({ n: G.roundNo, text }); G.log = G.log.slice(0, 60); }
   function pushUndo() { undoStack.push(JSON.stringify(G)); if (undoStack.length > 60) undoStack.shift(); }
   function undo() {
+    if (G && G.round && G.round.asking) return buzzCancel();
     if (!undoStack.length) return;
     G = JSON.parse(undoStack.pop());
     ui.spend = null; ui.newSlot = null;
     if (G.round && G.round.song && (!media || media.key !== keyOf(G.round.song))) { stopPlayback(); media = null; }
+    if (!isOnline() && held() && ui.playing) pausePlayback();   // back to someone answering: the song waits again
     saveG(); render();
   }
 
@@ -843,7 +946,7 @@
 
   function reveal() {
     const r = G && G.round;
-    if (!r || r.status !== 'playing') return;
+    if (!r || r.status !== 'playing' || r.asking) return;
     pushUndo();
     r.status = 'revealed'; ui.justRevealed = true; ui.showQR = false;
     if (G.bonusQ !== false) { const t = triviaFor(r.song); if (t && t.length) r.q = { q: t[rand(t.length)], open: false }; }
@@ -881,8 +984,8 @@
       log(`Nobody got “${r.song.title}” (${r.song.year})`);
     }
     recordRound(r);
-    if (p && (r.result === 'filled' || r.result === 'partial')) fx('decade', p.name, dLabel(d));
-    else if (p && r.result !== 'nobody') fx('token', p.name);
+    if (p && (r.result === 'filled' || r.result === 'partial')) fx('decade', p, dLabel(d));
+    else if (p && r.result !== 'nobody') fx('token', p);
     checkWin(); saveG(); render();
   }
 
@@ -964,6 +1067,7 @@
     if (p.tokens < c) return `needs ${c} tokens`;
     if ((k === 'request' || k === 'unlock') && nDone(p) >= G.decades.length) return 'all decades done';
     if (k === 'skip' && !(G.round && G.round.status === 'playing')) return 'only while a song plays';
+    if (k === 'skip' && !isOnline() && !(G.round.buzz && G.round.buzz.pid === p.id)) return 'buzz first';
     if (k === 'skip' && blockedNow(p.id)) return 'blocked this song';
     if (k === 'block' && !G.players.some(x => x !== p && !(G.blocks || []).some(b => b.target === x.id))) return 'nobody left to block';
     if (k === 'list' && activeLists().filter(l => l.left).length < 2) return 'needs 2 or more ticked lists';
@@ -1121,7 +1225,7 @@
 
   let playSeq = 0;   // a newer start (or a stop) cancels an older start that is still loading
   async function startPlayback() {
-    const seq = ++playSeq;
+    const seq = ++playSeq, wasHeld = held();
     if (!media && G.round && G.round.song) {
       try { media = await resolveMedia(G.round.song); } catch (e) { return flash(playError(e), 'bad'); }
       if (!media) return flash('Could not find that song again. Skip it.', 'bad');
@@ -1143,6 +1247,7 @@
         }
         await SpotifyApi.play(media.uri, dev, startPos());
         media.dev = dev; media.started = true;
+        if (!wasHeld && held()) { await SpotifyApi.pause(dev).catch(() => {}); render(); return; }   // someone buzzed while Spotify was still starting
       }
       ui.playing = true;
       if (+S.stopAfter) stopTimer = setTimeout(pausePlayback, +S.stopAfter * 1000);
@@ -1176,7 +1281,7 @@
   }
   async function resumePlayback() {
     if (isOnline() && G) NDOnline.send({ t: 'resume', n: G.roundNo });
-    if (!media || (media.kind === 'spotify' && !media.started)) return startPlayback();
+    if (!media || qrMode() || (media.kind === 'spotify' && !media.started)) return startPlayback();
     try {
       if (media.kind === 'preview') { if (!audio.src) return startPlayback(); await audio.play(); }
       else await SpotifyApi.resume(media.dev);
@@ -1403,7 +1508,8 @@
       <h2>How to play</h2>
       <ol>
         <li><b>The host presses “New song”.</b> The music plays but the screen only shows a spinning record. No peeking!</li>
-        <li><b>Everyone guesses.</b> First to shout the ${both ? '<b>artist and title</b>' : '<b>artist or title</b>'} <i>and</i> the right <b>decade</b> wins the round. The host has the final say.</li>
+        <li><b>Know it? BUZZ!</b> The song stops${isOnline() ? '' : ' and the host picks who buzzed'}. That player says the ${both ? '<b>artist and title</b>' : '<b>artist or title</b>'} <i>and</i> the right <b>decade</b>. The host has the final say.</li>
+        <li><b>Wrong, or no answer?</b> That player loses a token (down to ${MIN_TOKENS}) and is locked out for the round, and the song goes on.</li>
         ${both ? '<li><b>Only got one of them?</b> Calling just the artist or just the title earns a token, and because you called first, nobody else can win that card.</li>' : ''}
         <li><b>Reveal</b>, and the host taps the winner. The card goes into that player's slot for its decade${need > 1 ? `. You need <b>${need} cards</b> in a decade to complete it` : ''}.</li>
         <li><b>A correct answer earns a token</b> when it doesn't add a card to an unfinished decade.</li>
@@ -1411,7 +1517,7 @@
         ${powerLis.length ? `<li><b>Spend tokens on power-ups</b> (the “Spend tokens” button on your board):<ul>${powerLis.join('')}</ul></li>` : ''}
         <li><b>First to complete every decade wins.</b></li>
       </ol>
-      <p class="muted small">Keyboard for the host: <b>Enter</b> = new song / reveal / next, <b>Space</b> = play/pause, <b>U</b> = undo.</p>
+      <p class="muted small">Keyboard for the host: <b>Enter</b> = new song / reveal / next, <b>Space</b> = BUZZ while a song plays, <b>U</b> = undo.</p>
       <div class="close-row"><button class="btn primary" data-act="closeModal">Got it</button></div>
     </div></div>`;
   }
@@ -1435,8 +1541,9 @@
     const counts = deckCounts();
     const total = fullDeck().length;
     const sp = SpotifyApi.isConnected();
+    ensureChars();
     const players = S.players.map((n, i) => `<div class="prow">
-        <span class="dot" style="--c:${COLORS[i % COLORS.length]}"></span>
+        ${window.NDChars ? `<button class="chbtn" data-act="editChar" data-i="${i}" title="Edit this character" aria-label="Edit player ${i + 1}'s character"><span class="chspot" data-key="${S.chars[i].id}" data-own></span></button>` : `<span class="dot" style="--c:${COLORS[i % COLORS.length]}"></span>`}
         <input data-field="player" data-i="${i}" value="${esc(n)}" placeholder="Player ${i + 1}" maxlength="24" autocomplete="off">
         <button class="btn tiny ghost danger" data-act="rmPlayer" data-i="${i}" aria-label="Remove" ${S.players.length < 2 ? 'disabled' : ''}>✕</button>
       </div>`).join('');
@@ -1499,7 +1606,8 @@
             <button class="btn ${S.online ? 'ghost' : 'primary'}" data-act="setLocal" aria-pressed="${!S.online}">In the room</button>
             <button class="btn ${S.online ? 'primary' : 'ghost'}" data-act="goOnline" aria-pressed="${!!S.online}" ${S.online ? 'disabled' : ''}>Online</button></div>
           ${S.online ? onlineSetupHTML() : `${players}
-          <button class="btn ghost" data-act="addPlayer" ${S.players.length >= 10 ? 'disabled' : ''}>+ Add player</button>`}
+          <button class="btn ghost" data-act="addPlayer" ${S.players.length >= 10 ? 'disabled' : ''}>+ Add player</button>
+          ${window.NDChars ? '<p class="note">Tap a character to change how it looks. They all stand at the bottom of the screen during the game.</p>' : ''}`}
         </section>
         <section class="card"><h2><span class="step">2</span>Songs <span class="pill">${total} in the deck</span></h2>
           <p class="note" style="margin-top:-6px">Tick the lists to draw from this game. Mix as many as you like. ${deckNote()}</p>
@@ -1651,15 +1759,15 @@
       status = 'Finding a song…';
       main = `<button class="btn primary big" disabled>Shuffling…</button>`;
     } else if (st === 'playing') {
-      status = qrMode() ? 'Scan the code to play the song' : ui.playing ? (isOnline() && !isPoints() ? 'Now playing… buzz if you know it' : 'Now playing… who knows it?') : 'Paused';
+      status = r.asking ? 'The song is stopped' : qrMode() ? 'Scan the code to play the song' : ui.playing ? (!isPoints() ? 'Now playing… buzz if you know it' : 'Now playing… who knows it?') : 'Paused';
       const canCtl = !qrMode();
       const qrBtns = isOnline() ? '' : `<button class="btn${canCtl ? ' tiny' : ''}" data-act="toggleQR" ${link ? '' : 'disabled'}>${showQr && !qrMode() ? 'Hide QR' : 'QR code'}</button>
         ${link ? `<a class="btn${canCtl ? ' tiny' : ''}" href="${esc(link)}" target="_blank" rel="noopener" title="${media && media.kind === 'spotify' ? 'Opens Spotify, which shows the title' : 'Opens a hidden player'}">↗ Link</a>` : ''}`;
-      controls = `${canCtl ? `<button class="btn" data-act="togglePlay">${ui.playing ? '❚❚ Pause' : '▶ Play'}</button>
-          <button class="btn" data-act="replay">⟲ Replay</button>` : qrBtns}
+      controls = `${canCtl ? `<button class="btn" data-act="togglePlay" ${r.asking ? 'disabled' : ''}>${ui.playing ? '❚❚ Pause' : '▶ Play'}</button>
+          <button class="btn" data-act="replay" ${r.asking ? 'disabled' : ''}>⟲ Replay</button>` : qrBtns}
         ${isOnline() ? voteBtn('skip', 'btn ghost', '⏭ Skip') : '<button class="btn ghost" data-act="skip" title="Show the song, nobody scores">Skip</button>'}`;
       if (canCtl) extra = qrBtns;
-      main = isOnline() ? voteBtn('reveal', 'btn primary big', 'Reveal') : `<button class="btn primary big" data-act="reveal">Reveal <kbd>Enter</kbd></button>`;
+      main = isOnline() ? voteBtn('reveal', 'btn primary big', 'Reveal') : `<button class="btn primary big" data-act="reveal" ${r.asking ? 'disabled title="Pick who buzzed first"' : ''}>Reveal <kbd>Enter</kbd></button>`;
       if (showQr) {
         qr = `<div class="qr-box"><div class="qr">${qrSvg(link)}</div>
           <p class="small muted">${media.kind === 'spotify' ? 'Opens Spotify, which <b>shows the title</b>. Scanner: put the phone face down!' : 'Opens a player that never shows the title.'}</p></div>`;
@@ -1924,7 +2032,8 @@
         break;
       }
       case 'addPlayer': S.players.push(''); saveS(); render(); { const ins = document.querySelectorAll('[data-field="player"]'); ins[ins.length - 1].focus(); } break;
-      case 'rmPlayer': S.players.splice(+el.dataset.i, 1); saveS(); render(); break;
+      case 'editChar': editChar(+el.dataset.i); break;
+      case 'rmPlayer': S.players.splice(+el.dataset.i, 1); (S.chars || []).splice(+el.dataset.i, 1); saveS(); render(); break;
       case 'toggleDecade': {
         const d = +el.dataset.d;
         S.decades = S.decades.includes(d) ? S.decades.filter(x => x !== d) : [...S.decades, d].sort((a, b) => a - b);
@@ -1981,6 +2090,9 @@
       case 'stopOnline': if (confirm('Stop hosting? Players who joined will be disconnected.')) stopOnline(); break;
       case 'copyInvite': navigator.clipboard.writeText(NDOnline.inviteUrl(S.onlineId)).then(() => flash('Invite link copied!', 'ok')); break;
       case 'buzzWrong': buzzWrong(); break;
+      case 'localBuzz': localBuzz(); break;
+      case 'buzzBy': buzzBy(pid); break;
+      case 'buzzCancel': buzzCancel(); break;
       case 'hostBuzz': hostBuzz(); break;
       case 'setLocal': if (S.online) { if (confirm('Switch to local play? Players who joined will be disconnected.')) stopOnline(); } break;
       case 'pt': togglePt(pid, el.dataset.k); break;
@@ -2060,6 +2172,7 @@
       else if (st === 'playing') reveal();
     } else if (e.key === ' ') {
       if (isOnline() && st === 'playing' && (G.mode || 'cards') === 'cards' && (!G.round.buzz || Date.now() - (G.round.buzz.at || 0) < 2000)) { e.preventDefault(); hostBuzz(); return; }
+      if (!isOnline() && !isPoints() && st === 'playing') { e.preventDefault(); if (!e.repeat) localBuzz(); return; }
       if (st === 'playing' || st === 'revealed') { e.preventDefault(); ui.playing ? pausePlayback() : resumePlayback(); }
     } else if (e.key.toLowerCase() === 'u') undo();
   });

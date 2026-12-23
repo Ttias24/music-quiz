@@ -39,7 +39,7 @@ js/spotify.js       Spotify login (PKCE), search, playback, playlists
 js/years.js         Finds each song's first-release year (MusicBrainz + Spotify)
 js/config.js        Optional: your Spotify Client ID
 js/online.js        Online play: host lobby, invite links, player screen, buzzing
-js/chars.js         Online characters: builder, animations, the strip at the bottom
+js/chars.js         Characters: builder, animations, the strip at the bottom
 tools/stamp.py      Version stamps for the file links (run before committing css/js changes)
 js/vendor/qrcode.js QR code generator (MIT, Kazuhiko Arase)
 js/vendor/supabase/ supabase-js 2.49.4 (MIT), loaded only for online play
@@ -59,6 +59,17 @@ In every mode: max 1–3 songs by the same artist per game (default 2), and opti
 120 famous songs (2 tokens in Collect, a point in the points modes). **History** lists every finished game;
 click one for its full scoreboard and song list.
 
+## Playing in the room
+
+Every player has their own **character**, shown next to their name in setup. Press it to edit that one: colour (it's their
+board colour too), eyes, hat, clothing, held item and so on. During the game they all stand at the bottom of the
+screen; click one to change its mood, or its held item to use it (not on a phone, where they'd be in the way of the buttons).
+
+In Collect decades, buzzing follows the online rules. Press **BUZZ** (or **Space**): the song stops and the host picks
+**who buzzed**. Right? Reveal and give them the card. Wrong, or no answer? Press "Wrong, keep playing": that player loses
+a token (down to -3), is locked out for the round, and the song goes on. Buzzed by mistake? "Nobody, keep playing".
+**Force skip** can only be used by the player who buzzed. Picked the wrong player? Undo goes back to the choice.
+
 ## Online play (Discord nights)
 
 In setup → Players, press **Online**. You become the host: type your name and send the **invite link** to your friends.
@@ -77,7 +88,7 @@ votes to skip. A buzz stops any countdown and clears the votes. A skipped song i
 with the host. Everyone can tap an emoji (😍 🔥 😂 😱 👏 🥲 💃 🤯) to react to the song, or to the guess of
 whoever buzzed or won it.
 
-**Characters.** In the lobby everyone builds a little character: colour (one per player, and it's their board
+**Characters.** (Also in local play, see below.) In the lobby everyone builds a little character: colour (one per player, and it's their board
 colour too), accent, eye shape and look, hat, neckwear, hands and button. Click your character to set its mood.
 Once the game starts the whole room stands at the bottom of every screen. Buzzing first makes yours press its
 button (each button has its own effect: confetti, pixels, paint, spores, money, a siren or an explosion);

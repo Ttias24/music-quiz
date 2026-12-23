@@ -1,4 +1,4 @@
-/* Online characters (the strip at the bottom of the screen, and the lobby builder). */
+/* Characters (the strip at the bottom of the screen, and the lobby builder). */
 /* ---------- Character ---------- */
 .ch { position: relative; width: var(--w, 120px); flex: none; }
 .ch svg.chsvg { width: 100%; height: auto; display: block; overflow: visible; position: relative; z-index: 1; }
@@ -149,3 +149,19 @@ body.chdlg-open { overflow: hidden; }
 .whoosh { width: calc(var(--w) * .7); aspect-ratio: 1; border-radius: 50%; border: 3px solid transparent; border-top-color: #fff; border-right-color: rgba(255,255,255,.4); }
 .chsvg .heldIn { will-change: transform; }
 .chsvg .heldItem { transform-origin: 8px 0px; }
+
+/* Local play: a character next to each name in setup, and in the "Who buzzed?" step */
+.ch.own { pointer-events: auto; cursor: pointer; }
+.chspot { display: block; flex: none; width: 46px; pointer-events: none; }
+.chspot .ch { --w: 46px; }
+.chspot .ch .name { display: none; }
+.chbtn { flex: none; width: 60px; height: 64px; padding: 0; display: flex; align-items: flex-end; justify-content: center; background: var(--surface-2, #262938); border: 1px solid var(--line, #363a4f); cursor: pointer; transition: border-color .15s; }
+.chbtn .chspot { margin-bottom: 3px; }
+.chbtn:hover, .chbtn:focus-visible { border-color: var(--accent); }
+.whobuzz { margin: 4px auto 10px; text-align: center; }
+.whobuzz h3 { margin: 0 0 8px; }
+.whobuzz .who { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 10px; }
+.whobuzz .pbtn { display: flex; align-items: center; gap: 8px; min-height: 64px; padding: 6px 14px 4px 8px; font-size: 1.1rem; }
+.whobuzz .pbtn small { display: block; font-size: var(--fs-xs); font-weight: 400; }
+/* On a phone the strip can stand over the buttons: taps go through to them (moods can be changed in setup). */
+@media (max-width: 700px) { .chbar .ch.own { pointer-events: none; } }

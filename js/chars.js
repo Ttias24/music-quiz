@@ -470,16 +470,16 @@ function thumb(cfg, vb, face = MOODS.normal) {
 const chars = new Set();
 class Char {
   constructor(cfg, name, opts = {}) {
-    Object.assign(this, { cfg, name, you: !!opts.you, mood: 'normal', react: null, seq: 0, gaze: null });
+    Object.assign(this, { cfg, name, you: !!opts.you, follow: !!(opts.you || opts.follow), mood: 'normal', react: null, seq: 0, gaze: null });
     this.ptr = { x: innerWidth / 2, y: innerHeight / 3 }; this.ptrT = { ...this.ptr }; this.ptrNext = 0;
-    this.el = document.createElement('div'); this.el.className = 'ch' + (this.you ? ' you' : '');
+    this.el = document.createElement('div'); this.el.className = 'ch' + (this.you ? ' you' : opts.own ? ' own' : '');
     this.render(); chars.add(this); this.blinkLoop();
-    if (this.you) this.el.addEventListener('click', ev => {
+    if (this.you || opts.own) this.el.addEventListener('click', ev => {
       ev.stopPropagation();
       if (opts.onClick) return opts.onClick();
       // Your own held item: click it to use it (everyone sees it when it's in the strip)
       if (this.cfg.held && this.cfg.held !== 'none' && ev.target.closest && ev.target.closest('.armRf')) {
-        if (this.useItem() && onItem && [...strip.values()].includes(this)) onItem();
+        if (this.useItem() && this.you && onItem && [...strip.values()].includes(this)) onItem();
         return;
       }
       openMoods(this);
@@ -839,7 +839,8 @@ function closeMoods() { if (pop) { pop.remove(); pop = null; } }
 function openMoods(c) {
   closeMoods();
   pop = document.createElement('div'); pop.className = 'moodpop';
-  pop.innerHTML = `<h4><span>Mood for your character</span><span>everyone sees it</span></h4><div class="grid"></div>`;
+  pop.innerHTML = `<h4><span class="who"></span><span>everyone sees it</span></h4><div class="grid"></div>`;
+  pop.querySelector('.who').textContent = `Mood for ${!c.you && c.name ? c.name : target ? 'this character' : 'your character'}`;
   const grid = pop.querySelector('.grid'), three = c.cfg.shape === 'three';
   for (const [id, m] of Object.entries(MOODS)) {
     const b = document.createElement('button'); if (id === c.mood) b.className = 'on';
@@ -874,9 +875,20 @@ let onItem = null;   // called when you use your held item in the strip, so the 
 function setMine(cfg, mood) {
   if (cfg) mine.cfg = cfg; if (mood) mine.mood = mood;
   localStorage.setItem('nd_char', JSON.stringify(mine.cfg)); localStorage.setItem('nd_mood', mine.mood);
-  for (const c of chars) if (c.you) { if (cfg) { c.cfg = mine.cfg; c.render(); } c.setMood(mine.mood); }
+  for (const c of chars) if (c.you && !(target && c === preview)) { if (cfg) { c.cfg = mine.cfg; c.render(); } c.setMood(mine.mood); }
   if (cfg) renderOpts();
   onMine(mine.cfg, mine.mood);
+}
+
+/* ---------- Who the designer edits: your own character, or (local play) one player's at a time ---------- */
+let target = null;   // null = your own, else { title, cfg, mood, taken, onChange, onClose }
+const ed = () => target || mine;
+function setEd(cfg, mood) {
+  if (!target) return setMine(cfg, mood);
+  if (cfg) { target.cfg = cfg; preview.cfg = cfg; preview.render(); renderOpts(); }
+  if (mood) target.mood = mood;
+  preview.setMood(target.mood);
+  target.onChange(target.cfg, target.mood);
 }
 
 /* ---------- Lobby builder: one element, kept between redraws so it never rebuilds while you type ---------- */
@@ -885,10 +897,10 @@ function chipRow(title, key, table, vb) {
   const box = document.createElement('div'); box.className = 'opt';
   box.innerHTML = `<h3>${title}</h3><div class="chips"></div>`;
   for (const [id, o] of Object.entries(table)) {
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip' + (mine.cfg[key] === id ? ' on' : '');
-    b.append(thumb({ ...mine.cfg, [key]: id }, vb));
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip' + (ed().cfg[key] === id ? ' on' : '');
+    b.append(thumb({ ...ed().cfg, [key]: id }, vb));
     const s = document.createElement('span'); s.textContent = o.label; b.append(s);
-    b.onclick = () => setMine({ ...mine.cfg, [key]: id });
+    b.onclick = () => setEd({ ...ed().cfg, [key]: id });
     box.querySelector('.chips').append(b);
   }
   return box;
@@ -899,10 +911,10 @@ function swRow(title, key, list) {
   const box = document.createElement('div'); box.className = 'opt';
   box.innerHTML = `<h3>${title}</h3><div class="swatches"></div>`;
   for (const c of list) {
-    const who = key === 'color' && mine.cfg.color !== c ? taken[c] : null;
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'sw' + (mine.cfg[key] === c ? ' on' : '') + (who ? ' taken' : ''); b.style.background = c;
+    const who = key === 'color' && ed().cfg.color !== c ? (target ? target.taken : taken)[c] : null;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'sw' + (ed().cfg[key] === c ? ' on' : '') + (who ? ' taken' : ''); b.style.background = c;
     b.title = who ? `Taken by ${who}` : c; if (who) b.dataset.who = who;
-    b.onclick = () => { if (!who) setMine({ ...mine.cfg, [key]: c }); };
+    b.onclick = () => { if (!who) setEd({ ...ed().cfg, [key]: c }); };
     box.querySelector('.swatches').append(b);
   }
   return box;
@@ -910,7 +922,7 @@ function swRow(title, key, list) {
 function renderOpts() {
   if (!optsEl) return;
   const keep = optsEl.scrollTop; optsEl.innerHTML = '';
-  const eyeVb = mine.cfg.shape === 'three' ? '44 46 88 62' : '44 54 88 56';
+  const eyeVb = ed().cfg.shape === 'three' ? '44 46 88 62' : '44 54 88 56';
   optsEl.append(swRow('Colour', 'color', COLORS), swRow('Accent', 'accent', ACCENTS),
     chipRow('Eye shape', 'shape', SHAPES, '44 46 88 62'), chipRow('Eye look', 'look', LOOKS, eyeVb),
     chipRow('Hat', 'hat', HATS, '30 -12 118 90'), chipRow('Neckwear', 'neck', NECK, '30 86 118 76'), chipRow('Clothing', 'clothes', CLOTHES, '30 92 118 72'),
@@ -923,7 +935,7 @@ function builderEl() {
   buildEl.innerHTML = `<div class="chb-side"><div class="chb-prev"><div class="chb-hint">Click it to change its mood, or its held item to try it</div></div></div>
     <div class="chb-opts"></div>`;
   optsEl = buildEl.querySelector('.chb-opts');
-  preview = new Char(mine.cfg, '', { you: true }); preview.setMood(mine.mood); preview.onMood = m => setMine(null, m);
+  preview = new Char(mine.cfg, '', { you: true }); preview.setMood(mine.mood); preview.onMood = m => setEd(null, m);
   buildEl.querySelector('.chb-prev').append(preview.el);
   renderOpts();
   return buildEl;
@@ -936,12 +948,13 @@ function cardElOf() {
   cardEl.innerHTML = `<div class="chmini-prev" title="Design your character"></div>
     <div class="chmini-txt"><button type="button" class="btn">✎ Design your character</button>
     <p class="muted small">Colour, eyes, hat, neckwear, clothing, hands, held item and button. Everyone sees it at the bottom of the screen during the game.</p></div>`;
-  const c = new Char(mine.cfg, '', { you: true, onClick: openDesigner }); c.setMood(mine.mood);
+  const c = new Char(mine.cfg, '', { you: true, onClick: () => openDesigner() }); c.setMood(mine.mood);
   cardEl.querySelector('.chmini-prev').append(c.el);
-  cardEl.querySelector('button').onclick = openDesigner;
+  cardEl.querySelector('button').onclick = () => openDesigner();
   return cardEl;
 }
-function openDesigner() {
+// who: leave out for your own character (online), or a player to edit (see `target`).
+function openDesigner(who) {
   if (!dlg) {
     dlg = document.createElement('div'); dlg.className = 'overlay chdlg'; dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true'); dlg.setAttribute('aria-label', 'Design your character');
     dlg.innerHTML = `<div class="modal chmodal"><div class="chmodal-head"><h2>Design your character</h2><button type="button" class="btn primary">Done</button></div></div>`;
@@ -951,15 +964,42 @@ function openDesigner() {
     addEventListener('keydown', e => { if (e.key === 'Escape' && dlg && !dlg.hidden && !pop) { e.stopPropagation(); closeDesigner(); } }, true);
     document.body.append(dlg);
   }
+  target = who || null;
+  const title = target ? target.title : 'Design your character';
+  dlg.querySelector('h2').textContent = title; dlg.setAttribute('aria-label', title);
+  preview.cfg = ed().cfg; preview.render(); preview.setMood(ed().mood);
+  renderOpts(); optsEl.scrollTop = 0;
   dlg.hidden = false; document.body.classList.add('chdlg-open');
   dlg.querySelector('.btn').focus({ preventScroll: true });
 }
-function closeDesigner() { if (dlg) { dlg.hidden = true; closeMoods(); document.body.classList.remove('chdlg-open'); } }
+function closeDesigner() {
+  if (!dlg || dlg.hidden) return;
+  dlg.hidden = true; closeMoods(); document.body.classList.remove('chdlg-open');
+  const t = target; target = null;
+  if (t && t.onClose) t.onClose();
+}
 // Put the small card where the page has <div id="chbuild"></div>. Call after every redraw: it's cheap.
 function mount() {
   const ph = document.getElementById('chbuild'), el = cardElOf();
   if (ph && ph !== el) ph.replaceWith(el);
-  if (!ph && dlg && !dlg.hidden) closeDesigner();   // the lobby is gone (the game started): close the pop-up
+  if (!ph && !target && dlg && !dlg.hidden) closeDesigner();   // the lobby is gone (the game started): close the pop-up
+}
+
+/* ---------- Small characters inside the page (local play: next to each name, and when picking who buzzed) ---------- */
+const minis = new Map();   // key -> Char
+// list: [{ key, cfg, mood }]. Each one goes into the page's <span class="chspot" data-key="…" data-own>. Call after every redraw.
+function setMinis(list) {
+  const want = new Set(list.map(x => x.key));
+  for (const [k, c] of minis) if (!want.has(k)) { c.el.remove(); chars.delete(c); minis.delete(k); }
+  for (const x of list) {
+    const cfg = valid(x.cfg), mood = validMood(x.mood);
+    let c = minis.get(x.key);
+    if (!c) { c = new Char(cfg, '', { follow: true }); minis.set(x.key, c); }
+    else if (JSON.stringify(c.cfg) !== JSON.stringify(cfg)) { c.cfg = cfg; c.render(); }
+    if (c.mood !== mood) c.setMood(mood);
+    const spot = document.querySelector(`.chspot[data-key="${x.key}"]`);
+    if (spot && c.el.parentNode !== spot) spot.replaceChildren(c.el);
+  }
 }
 
 /* ---------- The strip at the bottom of the screen ---------- */
@@ -974,7 +1014,8 @@ function sizeBar() {
   document.body.style.setProperty('--chbar-h', Math.round(w * 172 / 150 + 30) + 'px');   // hats stick up a little
 }
 addEventListener('resize', sizeBar);
-// list: [{ key, name, cfg, mood, you }] in the order they should stand. An empty list hides the strip.
+// list: [{ key, name, cfg, mood, you, onMood }] (onMood: a character anyone here may click, in local play)
+// in the order they should stand. An empty list hides the strip.
 function setStrip(list) {
   if (!bar) { bar = document.createElement('div'); bar.className = 'chbar'; document.body.append(bar); }
   const want = new Set(list.map(x => x.key));
@@ -983,8 +1024,9 @@ function setStrip(list) {
     let cfg = x.you ? mine.cfg : valid(x.cfg); if (hex(x.color)) cfg = { ...cfg, color: x.color };   // the game's colour for this player wins
     const mood = x.you ? mine.mood : validMood(x.mood);
     let c = strip.get(x.key);
-    if (!c) { c = new Char(cfg, x.name, { you: !!x.you }); if (x.you) c.onMood = m => setMine(null, m); strip.set(x.key, c); }
+    if (!c) { c = new Char(cfg, x.name, { you: !!x.you, own: !!x.onMood }); if (x.you) c.onMood = m => setMine(null, m); strip.set(x.key, c); }
     else if (JSON.stringify(c.cfg) !== JSON.stringify(cfg)) { c.cfg = cfg; c.render(); c.el.querySelector('.name').textContent = x.name; }
+    if (x.onMood) c.onMood = x.onMood;
     if (c.name !== x.name) { c.name = x.name; c.el.querySelector('.name').textContent = x.name; }
     if (c.mood !== mood) c.setMood(mood);
     if (bar.children[i] !== c.el) bar.insertBefore(c.el, bar.children[i] || null);
@@ -1029,12 +1071,12 @@ setInterval(() => {
 }, 125);
 function tick(now) {
   for (const c of chars) {
-    if (!c.you) {
+    if (!c.follow) {
       if (c.remote && now > (c.holdUntil || 0) && now - c.remote.at < 8000) { c.ptrT = c.remote; c.ptrNext = now + 1500; }
       else if (now > c.ptrNext) { c.ptrT = { x: rnd(innerWidth * .15, innerWidth * .85), y: rnd(innerHeight * .1, innerHeight * .6) }; c.ptrNext = now + rnd(1500, 4500); }
       c.ptr.x += (c.ptrT.x - c.ptr.x) * .06; c.ptr.y += (c.ptrT.y - c.ptr.y) * .06;
     }
-    c.look(c.you ? mouse : c.ptr);
+    c.look(c.follow ? mouse : c.ptr);
   }
   requestAnimationFrame(tick);
 }
@@ -1043,6 +1085,7 @@ requestAnimationFrame(tick);
 return {
   mine: () => ({ cfg: mine.cfg, mood: mine.mood }), onChange: f => { onMine = f; },
   valid, validMood, mount, setStrip, play, has: k => strip.has(k), REACTS,
+  COLORS, setMinis, edit: openDesigner,
   setTaken, pointer, onPointer: f => { onPtr = f; }, onItem: f => { onItem = f; },
 };
 })();
