@@ -45,7 +45,7 @@ window.Preview = (() => {
     // A track that only shares its name with the film (title = film) doesn't count: then the album or a "(From …)" has to say it.
     const where = t === from ? (String(title).match(/[([].*/) || [''])[0] : String(title);
     const byFrom = ` ${norm(where.replace(/[()[\]]/g, ' '))} ${norm(String(album || '').replace(/[()[\]]/g, ' '))} `.includes(` ${from} `);
-    if (!byFrom && !(byArtist && rt === t)) return 0;
+    if (!byFrom && (song.find || !(byArtist && rt === t))) return 0;
     if (!byArtist && COVER.test(`${title} ${album} ${artist}`)) return 0;
     return (rt === t ? 3 : 2) + (byArtist ? 4 : 0) + (byFrom ? 2 : 0) - (BAD.test(title + ' ' + album) && !BAD.test(song.title) ? 4 : 0)
       + (/soundtrack|motion picture|original score/i.test(album) ? .5 : 0) - (/\bversion|\bjazz\b|\bmix\b|\bpiano\b|lo-?fi|\bepic\b|\bedit\b/i.test(title) ? 1 : 0);
