@@ -24,7 +24,9 @@
   };
   const rand = n => Math.floor(Math.random() * n);
   // A 4th value of 1 in a deck entry means MusicBrainz couldn't confirm the year (shown with a * on the card).
-  const deckSong = ([year, artist, title, u], more) => ({ year, artist, title, ...(u ? { unsure: true } : {}), ...more });
+  // Film & games songs also say which film or game they're from, and which of the two it is.
+  const deckSong = ([year, artist, title, u, from, kind, find], more) => ({ year, artist, title, ...(u ? { unsure: true } : {}), ...(from ? { from, kind, ...(find ? { find } : {}) } : {}), ...more });
+  const fromText = s => s.from ? `${s.kind === 'game' ? '🎮 From the game' : '🎬 From the film'} ${s.from}` : '';
   const SONGS = (window.ND_SONGS || []).map(x => deckSong(x));
   const SONGS_SE = (window.ND_SONGS_SE || []).map(x => deckSong(x, { se: true }));
   const GENRES = (window.ND_GENRES || []).map(g => ({ ...g, songs: g.songs.map(x => deckSong(x, { genre: g.id })) }));
@@ -175,6 +177,7 @@
       else {
         if (s.uri && !have.uri) have.uri = s.uri;
         if (s.isrc && !have.isrc) have.isrc = s.isrc;
+        if (s.from && !have.from) { have.from = s.from; have.kind = s.kind; have.find = s.find; }
         if (!have.srcs.includes(srcOf(s))) have.srcs.push(srcOf(s));
       }
     }
@@ -694,7 +697,7 @@
         lists: cost('list') ? activeLists().map(l => ({ src: l.src, name: l.name, left: l.left })) : [],
         listBusy: !!(G.listQueue || []).length, blocksNext: (G.blocks || []).map(b => (player(b.target) || {}).name),
       } : null,
-      song: st === 'revealed' ? { year: r.song.year, artist: r.song.artist, title: r.song.title, unsure: yearUnsure(r.song) || undefined, art: media && media.key === keyOf(r.song) ? media.art || null : null } : null,
+      song: st === 'revealed' ? { year: r.song.year, artist: r.song.artist, title: r.song.title, from: fromText(r.song) || undefined, unsure: yearUnsure(r.song) || undefined, art: media && media.key === keyOf(r.song) ? media.art || null : null } : null,
       pick: st === 'playing' && r.pick ? { d: r.pick.d, by: (player(r.pick.by) || {}).name } : null,
       turn: G.mode === 'turns' && !G.over ? turnPlayer().name : null,
       bonus: st === 'revealed' && r.q ? { q: r.q.q[0], a: r.q.open ? r.q.q[1] : null } : null,
@@ -1736,6 +1739,7 @@
         <div class="year">${r.song.year}${star({ unsure: yearUnsure(r.song) })}</div>
         <div class="title">${esc(r.song.title)}</div>
         <div class="artist">${esc(r.song.artist)}</div>
+        ${r.song.from ? `<div class="fromnote">${esc(fromText(r.song))}</div>` : ''}
         <span class="dbadge">${dLabel(d)}</span>
         ${r.song.albumYear && r.song.albumYear !== r.song.year ? `<div class="yearnote">First released ${r.song.year}${r.song.yearSrc && r.song.yearSrc !== 'host' ? ` (${esc(r.song.yearSrc)})` : ''}. Spotify album says ${r.song.albumYear}.</div>` : ''}
         ${yearUnsure(r.song) ? `<div class="yearnote">* ${r.song.list ? "Year from Spotify only: MusicBrainz couldn't confirm it" : 'Year not confirmed by MusicBrainz'}</div>` : ''}

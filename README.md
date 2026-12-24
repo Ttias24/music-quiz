@@ -33,6 +33,8 @@ js/songs-se.js      Built-in Swedish deck ("Svenska hits", listed with the genre
 js/songs-genres.js  Genre decks: Hard rock, Alt rock, Metal, Punk rock, Disco, Dance, Soul & Motown, Country
                     (~300 each), Eurovision (~140), Christmas hits (~200), Svensk jul (~145), Summer hits (~150).
                     Tick them in setup → Songs
+js/songs-screen.js  Film & games deck (~300): film songs, film scores and music made for games (no licensed songs).
+                    The card shows which film or game it is; naming that instead of the composer is a fair house rule
 js/trivia.js        Bonus questions after the reveal, keyed by "Artist|Title" – add your own
 js/preview.js       30-second previews from Apple Music / Deezer (no login)
 js/spotify.js       Spotify login (PKCE), search, playback, playlists
