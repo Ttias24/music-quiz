@@ -79,7 +79,7 @@
   if (G && G.players) for (const p of G.players) for (const d of Object.keys(p.cards || {})) if (!Array.isArray(p.cards[d])) p.cards[d] = [p.cards[d]];
   if (G && !G.costs) G.costs = { unlock: G.tokenMode === 'request' ? 0 : +G.wildCost || 0, request: G.tokenMode === 'request' ? +G.wildCost || 0 : 0, block: 0, skip: 0, list: 0 };
   const ui = {
-    screen: G ? 'game' : 'setup',
+    screen: G && !G.over ? 'game' : 'setup',   // a finished game stays in History; opening the page again starts at setup
     modal: null, spUser: null, devices: [], spend: null, justRevealed: false,
     showQR: false, playing: false, busy: false, newSlot: null, myPlaylists: null, checking: null,
   };
@@ -1841,7 +1841,7 @@
   function pointBoardsHTML() {
     const best = Math.max(...G.players.map(p => p.points || 0));
     const next = G.mode === 'turns' && !G.over ? turnPlayer().id : null;
-    return `<section class="boards ${G.players.length > 4 ? 'many' : ''}">${G.players.map(p => {
+    return `<section class="boards ${G.players.length > 4 ? 'many' : ''}${G.players.length > 2 ? ' some' : ''}">${G.players.map(p => {
       const lead = best > 0 && (p.points || 0) === best;
       return `<div class="board ${lead ? 'leader' : ''}" style="--c:${p.color}">
         <div class="board-head"><span class="pname">${esc(p.name)}</span>${lead ? '<span class="crown" title="Leading">♛</span>' : ''}
@@ -1858,7 +1858,7 @@
     const target = r && r.status === 'revealed' ? decadeOf(r.song.year) : null;
     const N = needN();
     const best = Math.max(...G.players.map(p => nCards(p)));
-    return `<section class="boards ${G.players.length > 4 ? 'many' : ''}">${G.players.map(p => {
+    return `<section class="boards ${G.players.length > 4 ? 'many' : ''}${G.players.length > 2 ? ' some' : ''}">${G.players.map(p => {
       const n = nDone(p);
       const picking = ui.spend && ui.spend.pid === p.id && (ui.spend.step === 'request' || ui.spend.step === 'unlock');
       const slots = G.decades.map(d => {
@@ -1994,10 +1994,13 @@
   function fitLog() {
     const ol = document.querySelector('.card.log ol');
     if (!ol) return;
+    const card = ol.closest('.card'); card.hidden = false;
     const bar = document.body.classList.contains('has-chbar') ? parseFloat(getComputedStyle(document.body).getPropertyValue('--chbar-h')) || 0 : 0;
     if (!bar) { ol.style.maxHeight = ''; ol.style.overflowY = ''; return; }
     const top = ol.getBoundingClientRect().top + window.scrollY;
-    ol.style.maxHeight = Math.max(110, innerHeight - bar - 28 - top) + 'px';
+    const room = innerHeight - bar - 28 - top, small = matchMedia('(min-width: 901px) and (max-height: 1060px)').matches;
+    if (small && room < 56) { card.hidden = true; return; }   // small monitor: the boards need the space
+    ol.style.maxHeight = Math.max(small ? 56 : 110, room) + 'px';
     ol.style.overflowY = 'auto';
   }
   window.addEventListener('resize', fitLog);
@@ -2205,6 +2208,7 @@
   // ---------- start ----------
   (async () => {
     if (G && G.round && G.round.status === 'loading') G.round = null;
+    finalizeGame();   // closed on the final scoreboard: put that game in History
     applyVolume(false);
     if (S.online) goOnline();
     render();

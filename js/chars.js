@@ -1009,7 +1009,7 @@ function sizeBar() {
   if (!bar || !strip.size) return;
   const n = strip.size, fw = document.documentElement.clientWidth;
   const gap = Math.max(8, Math.min(40, fw * .025));
-  const w = Math.max(54, Math.min(112, (fw - 24 - gap * (n - 1)) / n, innerHeight * .16));
+  const w = Math.max(50, Math.min(112, (fw - 24 - gap * (n - 1)) / n, innerHeight * .115));   // full size from about 970px high
   bar.style.setProperty('--gap', gap + 'px'); bar.style.setProperty('--w', w + 'px');
   document.body.style.setProperty('--chbar-h', Math.round(w * 172 / 150 + 30) + 'px');   // hats stick up a little
 }

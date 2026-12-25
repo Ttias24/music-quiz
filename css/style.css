@@ -455,3 +455,109 @@ details.help li { margin: 4px 0; }
 
 .neg, .muted.neg { color: #ff5a6e; font-weight: 600; }   /* tokens below zero */
 .songcard .fromnote { margin-top: 6px; font-size: var(--fs-xs); font-weight: 600; }
+
+/* Ordinary and small monitors (up to 1080p): the same text sizes where it counts, less empty space,
+   so the stage and everyone's cards fit above the characters without zooming out. */
+@media (min-width: 901px) and (max-height: 1060px) {
+  .topbar-inner { padding-top: 5px; padding-bottom: 5px; }
+  body.has-chbar .main { padding-top: 10px; padding-bottom: 8px; }
+  .game-grid { grid-template-columns: minmax(340px, 430px) 1fr; gap: 12px; }
+  .stage { top: 54px; padding: 10px 12px; display: flex; flex-wrap: wrap; justify-content: center; }
+  .stage > * { flex: 0 0 100%; min-width: 0; }
+  .stage .deck { min-height: 140px; margin: 0 0 4px; gap: 14px; }
+  .stage .turntable { width: 120px; height: 120px; }
+  .stage .songcard { width: 236px; min-height: 140px; padding: 6px 10px; }
+  .stage .songcard.back .q { font-size: 4rem; }
+  .stage .songcard .year { font-size: 2.6rem; }
+  .stage .songcard .art { position: absolute; top: 8px; left: 8px; width: 46px; height: 46px; margin: 0; }
+  .stage .songcard .title { font-size: var(--fs-md); margin-top: 3px; }
+  .stage .songcard .dbadge, .stage .songcard .yearnote, .stage .songcard .fromnote { margin-top: 4px; }
+  .stage .stage-line { min-height: 40px; margin-bottom: 2px; }
+  .stage .stage-line .buzzbanner { padding: 4px 10px; font-size: 1rem; }
+  .stage .buzz, .stage .buzz.host { flex: 0 0 min(300px, 100%); padding: 5px 10px; margin: 0 auto 10px; font-size: 1.6rem; line-height: 1.1; }
+  .stage .main-action { margin: 0 0 6px; min-height: 44px; }
+  .stage .main-action .btn.big { padding-top: 6px; padding-bottom: 6px; font-size: 1.3rem; }
+  .stage .vote-line { margin-bottom: 4px; }
+  /* The song's buttons and the volume share a line when they fit */
+  .stage .controls, .stage .controls.sub { flex: 0 1 auto; margin: 0 4px 6px; padding: 0; border: 0; min-height: 34px; gap: 6px; }
+  .stage .controls .btn { padding: 4px 9px; }
+  .stage .controls.votes { flex-basis: 100%; }
+  .stage .vol input { width: 84px; }
+  .stage .award, .stage .bonus { margin: 2px 0 6px; }
+  .stage .award h3 { margin-bottom: 4px; }
+  .stage .whobuzz { margin: 0 auto 6px; }
+  .stage .whobuzz h3 { margin-bottom: 4px; }
+  .stage .whobuzz .who { gap: 6px; margin-bottom: 6px; }
+  .stage .whobuzz .pbtn { min-height: 48px; padding: 2px 12px 0 6px; font-size: 1rem; }
+  .stage .whobuzz .chspot, .stage .whobuzz .chspot .ch { width: 36px; --w: 36px; }
+  /* While scoring, "Who won the card?" takes the greyed-out BUZZ button's place, so nothing below it moves far */
+  .stage:has(> .award) > .buzz { display: none; }
+  .stage > .deck, .stage > .stage-line { order: -2; }
+  .stage > .award { order: -1; }
+  /* The result line takes the place of the status line, which is empty by then */
+  .stage:has(> .award .result:not(.placeholder)) > .stage-line:has(> span:empty) { display: none; }
+  .stage .award .btn { padding: 4px 10px; }
+  .stage .result { margin: 6px 0 0; padding: 5px 10px; }
+  .stage .result.placeholder { display: none; }
+  .stage .bonus { padding: 7px 10px; }
+  .stage .bonus .bq, .stage .bonus .ba { margin-bottom: 4px; }
+  .stage .queue-note { margin: 0 0 6px; }
+  .stage .glog { margin-top: 4px; }
+  .stage .react-bar { margin-top: 0; padding-top: 6px; }
+  .stage .react-bar > .muted { display: none; }
+  .stage .react-btns { margin-top: 0; gap: 5px; }
+  .stage .react-btn { width: 34px; height: 34px; font-size: 1.15rem; }
+  .stage .react-tally { margin-top: 3px; font-size: .95rem; min-height: 1.4em; }
+
+  .boards { gap: 8px; }
+  .boards.some, .boards.many { grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); }
+  .board { padding: 7px 10px 8px; }
+  /* Name and tokens on one line (the tokens wrap below when a name is long), then the rest */
+  .board { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; column-gap: 12px; }
+  .board > * { flex: 0 0 100%; order: 2; min-width: 0; }
+  .board > .board-head { flex: 1 1 auto; order: 0; margin-bottom: 6px; line-height: 1.2; }
+  .board > .board-foot, .board > p { flex: 0 0 auto; order: 1; margin: 0 0 6px !important; min-height: 26px; }
+  .board > p { display: flex; align-items: center; }
+  .board .coin ~ .coin { display: none; }
+  .board > .bar { margin: 0 0 6px; }
+  .board .slots { gap: 4px; }
+  .board .powers { margin-top: 6px; padding: 7px; }
+  .board .slot { min-height: 40px; padding: 3px 2px; }
+  .board .wonrow { margin-top: 6px; }
+  .board-foot .btn { padding: 2px 8px; }
+  .log { margin-top: 8px; }
+  .card.log { padding: 8px 12px; }
+  .card.log h2 { margin-bottom: 2px; }
+  .log li { padding: 3px 0; }
+}
+/* Low screens: online players see the two latest lines instead of four */
+@media (min-width: 901px) and (max-height: 819px) {
+  .stage .glog li:nth-child(n + 3) { display: none; }
+}
+/* Three or more boards in twos: the squares are too narrow for a song title there (hover shows it) */
+@media (min-width: 901px) and (max-width: 1500px) and (max-height: 1060px) {
+  .boards.some .slot.filled span { display: none; }
+}
+/* Wide screens use the width instead, so the titles fit */
+@media (min-width: 1501px) and (max-height: 1060px) {
+  body.has-chbar .main, body.has-chbar .topbar-inner { max-width: 1560px; }
+  .boards.some, .boards.many { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Narrow and low (1024 wide): one column of boards, without the second row of years */
+@media (min-width: 901px) and (max-width: 1130px) and (max-height: 1060px) {
+  .boards.some .slots ~ .wonrow { display: none; }
+  .boards.some { gap: 6px; }
+  .boards.some .board { padding-bottom: 6px; }
+}
+@media (min-width: 901px) and (min-height: 820px) and (max-height: 1060px) {
+  .stage .deck, .stage .songcard { min-height: 190px; }
+  .stage .turntable { width: 150px; height: 150px; }
+  .stage .stage-line { min-height: 54px; }
+  .stage .buzz, .stage .buzz.host { padding-top: 11px; padding-bottom: 11px; }
+  .board .slot { min-height: 58px; }
+}
+
+/* While someone's token menu is open the characters fade and let clicks through, so nothing in it is covered */
+.chbar { transition: opacity .2s; }
+body:has(.powers .pw, .slot.pick, .powers .btn) .chbar { opacity: .15; }
+body:has(.powers .pw, .slot.pick, .powers .btn) .chbar .ch { pointer-events: none; }

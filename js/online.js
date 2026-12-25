@@ -393,7 +393,7 @@ window.NDOnline = (() => {
         ${s.bonus ? `<div class="bonus"><h3>Bonus question</h3><p class="bq">${esc(s.bonus.q)}</p>${s.bonus.a ? `<p class="ba">${esc(s.bonus.a)}</p>` : ''}</div>` : ''}
         ${react}
       </section>
-      <div>${spendPanel(s, me)}<section class="boards">${rows}</section>
+      <div>${spendPanel(s, me)}<section class="boards${s.players.length > 2 ? ' some' : ''}">${rows}</section>
         <p class="muted small" style="margin-top:8px">${esc(s.modeLabel)} · Song ${s.roundNo}${s.total ? ' / ' + s.total : ''} · host: ${esc(s.host)}</p></div></div>`;
   }
   // The player's own "Spend tokens" panel. The host checks every request again before using it.
